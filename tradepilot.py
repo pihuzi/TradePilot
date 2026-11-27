@@ -22,8 +22,9 @@ from migrations.company_master_v1 import is_legacy, migrate
 from migrations.company_icp_v2 import migrate as migrate_company_icp
 from migrations.prospect_candidates_v3 import migrate as migrate_candidates
 from migrations.evidence_category_v4 import migrate as migrate_evidence_category
+from migrations.evidence_criteria_v5 import migrate as migrate_evidence_criteria
 from company_identity import normalize_country, normalize_domain, normalize_name
-from evidence_service import evidence_record, validate_category, validate_published_at
+from evidence_service import evidence_record, validate_category, validate_criteria, validate_published_at
 
 
 
@@ -124,6 +125,12 @@ def connect(path):
             with sqlite3.connect(backup_path) as backup:
                 db.backup(backup)
     migrate_evidence_category(db)
+    if had_companies and db.execute('PRAGMA user_version').fetchone()[0] < 5:
+        backup_path = path + '.pre-evidence-criteria-v5.bak'
+        if not os.path.exists(backup_path):
+            with sqlite3.connect(backup_path) as backup:
+                db.backup(backup)
+    migrate_evidence_criteria(db)
     return db
 
 
@@ -174,10 +181,15 @@ def add_evidence(db, company_id, item):
     category = validate_category(item.get('evidence_category', 'other'))
     collected_at = now()
     published_at = validate_published_at(item.get('published_at'), collected_at)
+    criteria = validate_criteria(db, company_id, item.get('related_icp_criteria', []))
     db.execute('''INSERT OR IGNORE INTO evidence_records(company_id,claim,excerpt,source_url,source_type,published_at,collected_at,status,confidence,verification,evidence_category) VALUES(?,?,?,?,?,?,?,?,?,?,?)''', (company_id, require(item.get('claim'), 'claim'), excerpt, source, item.get('source_type', 'public_web'), published_at, collected_at, status, confidence, verification, category))
     record = row(db, '''SELECT * FROM evidence_records WHERE company_id=?
         AND source_url=? AND excerpt=?''', (company_id, source, excerpt))
-    return evidence_record(record)
+    for icp_id, key, value in criteria:
+        db.execute('''INSERT OR IGNORE INTO evidence_icp_criteria
+            (evidence_id,icp_id,criterion_key,criterion_value) VALUES(?,?,?,?)''',
+            (record['id'], icp_id, key, value))
+    return evidence_record(record, db)
 
 
 def list_evidence(db, company_id, category=None):
@@ -189,7 +201,7 @@ def list_evidence(db, company_id, category=None):
         records = db.execute('''SELECT * FROM evidence_records
             WHERE company_id=? AND evidence_category=? ORDER BY id''',
             (company_id, validate_category(category)))
-    return [evidence_record(record) for record in records]
+    return [evidence_record(record, db) for record in records]
 
 
 def verify_evidence(db, identifier, reviewer):
@@ -199,7 +211,7 @@ def verify_evidence(db, identifier, reviewer):
     with db:
         db.execute("UPDATE evidence_records SET verification='verified' WHERE id=?", (identifier,))
         db.execute('INSERT INTO approval_records(object_type,object_id,decision,reviewer,created_at) VALUES(?,?,?,?,?)', ('evidence', identifier, 'verified', require(reviewer, 'reviewer'), now()))
-    return evidence_record(row(db, 'SELECT * FROM evidence_records WHERE id=?', (identifier,)))
+    return evidence_record(row(db, 'SELECT * FROM evidence_records WHERE id=?', (identifier,)), db)
 
 
 def discover(db, icp_id, companies, *, _commit=True):

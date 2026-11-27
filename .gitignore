@@ -6,5 +6,6 @@ __pycache__/
 *.db.pre-company-icp-v2.bak
 *.db.pre-candidates-v3.bak
 *.db.pre-evidence-category-v4.bak
+*.db.pre-evidence-criteria-v5.bak
 outputs/
 .env
