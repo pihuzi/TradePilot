@@ -3,5 +3,6 @@ __pycache__/
 *.db
 *.db-*
 *.db.pre-company-master-v1.bak
+*.db.pre-company-icp-v2.bak
 outputs/
 .env

@@ -18,6 +18,7 @@ from datetime import datetime, timezone
 from email.message import EmailMessage
 from html.parser import HTMLParser
 from migrations.company_master_v1 import is_legacy, migrate
+from migrations.company_icp_v2 import migrate as migrate_company_icp
 
 
 
@@ -93,13 +94,20 @@ def connect(path):
     db = sqlite3.connect(path)
     db.row_factory = sqlite3.Row
     db.execute('PRAGMA foreign_keys=ON')
-    if os.path.isfile(path) and is_legacy(db):
+    had_companies = bool(db.execute('PRAGMA table_info(companies)').fetchall())
+    if had_companies and is_legacy(db):
         backup_path = path + '.pre-company-master-v1.bak'
         if not os.path.exists(backup_path):
             with sqlite3.connect(backup_path) as backup:
                 db.backup(backup)
     db.executescript(SCHEMA)
     migrate(db)
+    if had_companies and db.execute('PRAGMA user_version').fetchone()[0] < 2:
+        backup_path = path + '.pre-company-icp-v2.bak'
+        if not os.path.exists(backup_path):
+            with sqlite3.connect(backup_path) as backup:
+                db.backup(backup)
+    migrate_company_icp(db)
     return db
 
 

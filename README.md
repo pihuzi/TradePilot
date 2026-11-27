@@ -45,6 +45,8 @@ python3 tradepilot.py --db tradepilot.db stats
 
 S1-01 已建立按域名去重的 `company_master` 企业主表。`discover` 返回的 `master_company_id` 是跨 ICP 稳定的企业主 ID；原有 `company_id` 仍是 `companies` 表中按 ICP 保存的业务记录 ID，供现有 CLI、聊天、审批与触达流程使用。旧库首次连接时自动备份并迁移；操作和回滚方式见 [S1-01 迁移说明](doc/S1-01-企业主数据迁移.md)。
 
+S1-02 增加 `company_icp_matches` 关联表，以 `(company_id, icp_id)` 保证同一企业主在同一 ICP 下只有一条关系，并通过 `prospect_id` 保留与现有业务记录的映射。升级与回滚方式见 [S1-02 迁移说明](doc/S1-02-企业ICP关联迁移.md)。
+
 ## 触达与反馈
 
 ```bash
