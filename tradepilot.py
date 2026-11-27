@@ -17,6 +17,7 @@ import xml.etree.ElementTree as ET
 from datetime import datetime, timezone
 from email.message import EmailMessage
 from html.parser import HTMLParser
+from migrations.company_master_v1 import is_legacy, migrate
 
 
 
@@ -91,7 +92,14 @@ CREATE TABLE IF NOT EXISTS system_feedback(id INTEGER PRIMARY KEY, company_id IN
 def connect(path):
     db = sqlite3.connect(path)
     db.row_factory = sqlite3.Row
+    db.execute('PRAGMA foreign_keys=ON')
+    if os.path.isfile(path) and is_legacy(db):
+        backup_path = path + '.pre-company-master-v1.bak'
+        if not os.path.exists(backup_path):
+            with sqlite3.connect(backup_path) as backup:
+                db.backup(backup)
     db.executescript(SCHEMA)
+    migrate(db)
     return db
 
 
@@ -165,11 +173,17 @@ def discover(db, icp_id, companies):
             source = url(item.get('source_url'))
             name = require(item.get('name'), 'name').strip()
             host = domain(website)
-            db.execute('''INSERT INTO companies(icp_id,name,country,website,domain,industry,description,created_at) VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(icp_id,domain) DO NOTHING''', (icp_id, name, item.get('country'), website, host, item.get('industry'), item.get('description'), now()))
-            company = row(db, 'SELECT id FROM companies WHERE icp_id=? AND domain=?', (icp_id, host))
+            db.execute('''INSERT INTO company_master(name,country,website,domain,industry,description,created_at)
+                VALUES(?,?,?,?,?,?,?) ON CONFLICT(domain) DO NOTHING''',
+                (name, item.get('country'), website, host, item.get('industry'), item.get('description'), now()))
+            master = row(db, 'SELECT id FROM company_master WHERE domain=?', (host,))
+            db.execute('''INSERT INTO companies(icp_id,name,country,website,domain,industry,description,created_at,master_company_id)
+                VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(icp_id,domain) DO NOTHING''',
+                (icp_id, name, item.get('country'), website, host, item.get('industry'), item.get('description'), now(), master['id']))
+            company = row(db, 'SELECT id,master_company_id FROM companies WHERE icp_id=? AND domain=?', (icp_id, host))
             if not db.execute("SELECT 1 FROM evidence_records WHERE company_id=? AND source_url=? AND source_type='discovery'", (company['id'], source)).fetchone():
                 add_evidence(db, company['id'], {'claim': '公开来源提及此候选企业（尚未验证业务匹配）', 'excerpt': item.get('source_excerpt') or name, 'source_url': source, 'source_type': 'discovery', 'status': 'observed', 'confidence': 'low'})
-            results.append({'company_id': company['id'], 'domain': host, 'source_url': source})
+            results.append({'company_id': company['id'], 'master_company_id': company['master_company_id'], 'domain': host, 'source_url': source})
     return results
 
 

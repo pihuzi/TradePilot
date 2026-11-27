@@ -43,6 +43,8 @@ python3 tradepilot.py --db tradepilot.db stats
 
 `icp-create` 的 JSON 输入至少需要 `supplier`、`product`、`application`、非空字符串数组 `countries`、`industries`、`roles`。每次创建新版本，批准前不能搜索/导入候选企业。候选企业需 `name`、`website` 和 `source_url`，按 ICP 与官网域名去重。证据需要 `claim`、`excerpt`、`source_url`；默认 `observed`、`unverified`，只有核验过的非发现证据才计入资格分。评分：国家 25、行业 25、核验业务证据最多 40、已核验官网额外 10。达到 60 分及至少一项已核验业务证据时进入人工审核，不自动通过资格；公开信号不证明采购意向。
 
+S1-01 已建立按域名去重的 `company_master` 企业主表。`discover` 返回的 `master_company_id` 是跨 ICP 稳定的企业主 ID；原有 `company_id` 仍是 `companies` 表中按 ICP 保存的业务记录 ID，供现有 CLI、聊天、审批与触达流程使用。旧库首次连接时自动备份并迁移；操作和回滚方式见 [S1-01 迁移说明](doc/S1-01-企业主数据迁移.md)。
+
 ## 触达与反馈
 
 ```bash
