@@ -51,6 +51,8 @@ S1-03 对新导入企业统一名称与国家字段的 Unicode 和空白格式�
 
 S1-04 将搜索线索存入独立的 `prospect_candidates` 表，人工核实前不创建企业。可用 `candidate-add <icp_id> examples/candidate.json` 录入线索，`candidate-list <icp_id>` 查看，再用 `candidate-promote <candidate_id> examples/candidate_verified.json --reviewer '核实人'` 晋升；迁移和回滚见 [S1-04 候选记录](doc/S1-04-候选企业记录.md)。
 
+S1-05 提供只读迁移核对命令，比较旧库备份与升级后的企业、证据及其他旧表记录，并检查新关联。运行方式和结果解释见 [S1-05 旧数据核对](doc/S1-05-旧数据迁移核对.md)。
+
 ## 触达与反馈
 
 ```bash
