@@ -22,6 +22,7 @@ from migrations.company_master_v1 import is_legacy, migrate
 from migrations.company_icp_v2 import migrate as migrate_company_icp
 from migrations.prospect_candidates_v3 import migrate as migrate_candidates
 from company_identity import normalize_country, normalize_domain, normalize_name
+from evidence_service import evidence_record
 
 
 
@@ -164,6 +165,9 @@ def add_evidence(db, company_id, item):
     if confidence not in ('low', 'medium', 'high'):
         fail('无效置信度')
     db.execute('''INSERT OR IGNORE INTO evidence_records(company_id,claim,excerpt,source_url,source_type,published_at,collected_at,status,confidence,verification) VALUES(?,?,?,?,?,?,?,?,?,?)''', (company_id, require(item.get('claim'), 'claim'), excerpt, source, item.get('source_type', 'public_web'), item.get('published_at'), now(), status, confidence, verification))
+    record = row(db, '''SELECT * FROM evidence_records WHERE company_id=?
+        AND source_url=? AND excerpt=?''', (company_id, source, excerpt))
+    return evidence_record(record)
 
 
 def verify_evidence(db, identifier, reviewer):
@@ -173,7 +177,7 @@ def verify_evidence(db, identifier, reviewer):
     with db:
         db.execute("UPDATE evidence_records SET verification='verified' WHERE id=?", (identifier,))
         db.execute('INSERT INTO approval_records(object_type,object_id,decision,reviewer,created_at) VALUES(?,?,?,?,?)', ('evidence', identifier, 'verified', require(reviewer, 'reviewer'), now()))
-    return {'evidence_id': identifier, 'verification': 'verified'}
+    return evidence_record(row(db, 'SELECT * FROM evidence_records WHERE id=?', (identifier,)))
 
 
 def discover(db, icp_id, companies, *, _commit=True):
@@ -461,7 +465,7 @@ def enrichment(db, company_id, provider, operation, cost, budget, approved):
 
 def report(db, company_id):
     c = row(db, 'SELECT * FROM companies WHERE id=?', (company_id,))
-    ev = [dict(x) for x in db.execute('SELECT * FROM evidence_records WHERE company_id=?', (company_id,))]
+    ev = [evidence_record(x) for x in db.execute('SELECT * FROM evidence_records WHERE company_id=?', (company_id,))]
     people = [dict(x) for x in db.execute('SELECT * FROM contacts WHERE company_id=?', (company_id,))]
     for person in people:
         person['email'] = person['email'] if person['verification'] == 'verified' else None
@@ -530,8 +534,8 @@ def main():
             elif cmd == 'fetch': result = fetch_company(db, args.company_id)
             elif cmd == 'evidence-add':
                 row(db, 'SELECT id FROM companies WHERE id=?', (args.company_id,))
-                with db: add_evidence(db, args.company_id, load(args.file))
-                result = {'company_id': args.company_id, 'status': 'recorded'}
+                with db: evidence = add_evidence(db, args.company_id, load(args.file))
+                result = {'company_id': args.company_id, 'status': 'recorded', 'evidence': evidence}
             elif cmd == 'evidence-verify':
                 result = verify_evidence(db, args.id, args.reviewer)
             elif cmd == 'assess': result = assess(db, args.company_id)
