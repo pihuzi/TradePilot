@@ -82,6 +82,8 @@ class Workflow(unittest.TestCase):
         with patch.object(tp.urllib.request.OpenerDirector, 'open', return_value=Response()):
             hits = tp.search_candidates(self.db, self.icp, 2)
         self.assertEqual(hits['search_hits'][0]['status'], 'unverified_search_hit')
+        self.assertIsInstance(hits['search_hits'][0]['candidate_id'], int)
+        self.assertEqual(self.db.execute('SELECT COUNT(*) FROM prospect_candidates').fetchone()[0], 1)
         self.assertEqual(tp.stats(self.db)['companies'], 0)
 
     def test_inference_cannot_be_verified(self):

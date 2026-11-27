@@ -39,7 +39,7 @@ python3 tradepilot.py --db tradepilot.db report 1
 python3 tradepilot.py --db tradepilot.db stats
 ```
 
-以上命令中的 ID 仅作示例，实际使用前读取上一步 JSON 输出。`search` 使用 Bing RSS 公开搜索（联网依赖，可能被封锁或返回零条），结果**仅为待核实搜索命中，不写入企业库**，标题、国家、行业和官网身份需人工核验后整理成 `discover` 输入；`discover` 输入来自用户/Agent 已核实的公开来源，不会自动搜索。`fetch` 仅抓取一个候选网站的有限 HTML 文本并存为未核验摘录，不自动认定采购需求。不能访问的页面报错，不会生成虚构证据。发现阶段不会发邮件。
+以上命令中的 ID 仅作示例，实际使用前读取上一步 JSON 输出。`search` 使用 Bing RSS 公开搜索（联网依赖，可能被封锁或返回零条），结果**仅为待核实搜索命中，写入候选表但不写入企业库**，标题、国家、行业和官网身份需人工核验后才能晋升；`discover` 输入来自用户/Agent 已核实的公开来源，不会自动搜索。`fetch` 仅抓取一个候选网站的有限 HTML 文本并存为未核验摘录，不自动认定采购需求。不能访问的页面报错，不会生成虚构证据。发现阶段不会发邮件。
 
 `icp-create` 的 JSON 输入至少需要 `supplier`、`product`、`application`、非空字符串数组 `countries`、`industries`、`roles`。每次创建新版本，批准前不能搜索/导入候选企业。候选企业需 `name`、`website` 和 `source_url`，按 ICP 与官网域名去重。证据需要 `claim`、`excerpt`、`source_url`；默认 `observed`、`unverified`，只有核验过的非发现证据才计入资格分。评分：国家 25、行业 25、核验业务证据最多 40、已核验官网额外 10。达到 60 分及至少一项已核验业务证据时进入人工审核，不自动通过资格；公开信号不证明采购意向。
 
@@ -48,6 +48,8 @@ S1-01 已建立按域名去重的 `company_master` 企业主表。`discover` 返
 S1-02 增加 `company_icp_matches` 关联表，以 `(company_id, icp_id)` 保证同一企业主在同一 ICP 下只有一条关系，并通过 `prospect_id` 保留与现有业务记录的映射。升级与回滚方式见 [S1-02 迁移说明](doc/S1-02-企业ICP关联迁移.md)。
 
 S1-03 对新导入企业统一名称与国家字段的 Unicode 和空白格式；官网域名去掉 `www.` 和末尾点号，并将国际化域名转换为 ASCII 键。同域名合并，单凭名称和国家相同不会自动合并；规则与历史数据边界见 [S1-03 身份规则](doc/S1-03-企业身份标准化.md)。
+
+S1-04 将搜索线索存入独立的 `prospect_candidates` 表，人工核实前不创建企业。可用 `candidate-add <icp_id> examples/candidate.json` 录入线索，`candidate-list <icp_id>` 查看，再用 `candidate-promote <candidate_id> examples/candidate_verified.json --reviewer '核实人'` 晋升；迁移和回滚见 [S1-04 候选记录](doc/S1-04-候选企业记录.md)。
 
 ## 触达与反馈
 

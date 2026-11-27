@@ -59,10 +59,13 @@ class CompanyIcpMatches(unittest.TestCase):
                 self.assertEqual(matches[0]['company_id'], matches[1]['company_id'])
                 self.assertEqual([m['prospect_id'] for m in matches], [5, 9])
                 self.assertEqual(db.execute('SELECT status,score FROM companies WHERE id=5').fetchone()[:], ('qualified', 90))
-                self.assertEqual(db.execute('PRAGMA user_version').fetchone()[0], 2)
+                self.assertEqual(db.execute('PRAGMA user_version').fetchone()[0], 3)
         with sqlite3.connect(self.path + '.pre-company-icp-v2.bak') as backup:
             self.assertEqual(backup.execute('PRAGMA user_version').fetchone()[0], 1)
             self.assertFalse(backup.execute("SELECT 1 FROM sqlite_master WHERE name='company_icp_matches'").fetchone())
+        with sqlite3.connect(self.path + '.pre-candidates-v3.bak') as backup:
+            self.assertEqual(backup.execute('PRAGMA user_version').fetchone()[0], 2)
+            self.assertFalse(backup.execute("SELECT 1 FROM sqlite_master WHERE name='prospect_candidates'").fetchone())
 
     def test_match_cannot_be_reassigned_to_unrelated_company(self):
         with tp.connect(self.path) as db:

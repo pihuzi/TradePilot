@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Evidence-first overseas B2B prospecting CLI. Standard library only."""
 import argparse
+from contextlib import nullcontext
 import ipaddress
 
 import json
@@ -19,6 +20,7 @@ from email.message import EmailMessage
 from html.parser import HTMLParser
 from migrations.company_master_v1 import is_legacy, migrate
 from migrations.company_icp_v2 import migrate as migrate_company_icp
+from migrations.prospect_candidates_v3 import migrate as migrate_candidates
 from company_identity import normalize_country, normalize_domain, normalize_name
 
 
@@ -108,6 +110,12 @@ def connect(path):
             with sqlite3.connect(backup_path) as backup:
                 db.backup(backup)
     migrate_company_icp(db)
+    if had_companies and db.execute('PRAGMA user_version').fetchone()[0] < 3:
+        backup_path = path + '.pre-candidates-v3.bak'
+        if not os.path.exists(backup_path):
+            with sqlite3.connect(backup_path) as backup:
+                db.backup(backup)
+    migrate_candidates(db)
     return db
 
 
@@ -168,14 +176,14 @@ def verify_evidence(db, identifier, reviewer):
     return {'evidence_id': identifier, 'verification': 'verified'}
 
 
-def discover(db, icp_id, companies):
+def discover(db, icp_id, companies, *, _commit=True):
     rec = row(db, 'SELECT status FROM icp_profiles WHERE id=?', (icp_id,))
     if rec['status'] != 'approved':
         fail('ICP 必须先由人工审批')
     if not isinstance(companies, list):
         fail('候选企业输入必须是数组')
     results = []
-    with db:
+    with db if _commit else nullcontext():
         for item in companies:
             website = url(item.get('website')).strip()
             source = url(item.get('source_url')).strip()
@@ -194,6 +202,49 @@ def discover(db, icp_id, companies):
                 add_evidence(db, company['id'], {'claim': '公开来源提及此候选企业（尚未验证业务匹配）', 'excerpt': item.get('source_excerpt') or name, 'source_url': source, 'source_type': 'discovery', 'status': 'observed', 'confidence': 'low'})
             results.append({'company_id': company['id'], 'master_company_id': company['master_company_id'], 'domain': host, 'source_url': source})
     return results
+
+
+def candidate_add(db, icp_id, data):
+    row(db, 'SELECT id FROM icp_profiles WHERE id=?', (icp_id,))
+    if not isinstance(data, dict):
+        fail('候选企业输入必须是对象')
+    name = normalize_name(data.get('name'))
+    source = url(data.get('source_url')).strip()
+    website = url(data['website']).strip() if data.get('website') else None
+    country = normalize_country(data.get('country'))
+    with db:
+        db.execute('''INSERT INTO prospect_candidates
+            (icp_id,name,website,country,industry,source_url,source_excerpt,created_at)
+            VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(icp_id,name,source_url) DO NOTHING''',
+            (icp_id, name, website, country, data.get('industry'), source,
+             data.get('source_excerpt'), now()))
+        candidate = row(db, '''SELECT id,status FROM prospect_candidates
+            WHERE icp_id=? AND name=? AND source_url=?''', (icp_id, name, source))
+    return {'candidate_id': candidate['id'], 'status': candidate['status']}
+
+
+def candidate_promote(db, candidate_id, verified_data, reviewer):
+    reviewer = require(reviewer, 'reviewer').strip()
+    candidate = row(db, 'SELECT * FROM prospect_candidates WHERE id=?', (candidate_id,))
+    if candidate['status'] == 'promoted':
+        company = row(db, 'SELECT master_company_id FROM companies WHERE id=?',
+                      (candidate['promoted_company_id'],))
+        return {'candidate_id': candidate_id, 'company_id': candidate['promoted_company_id'],
+                'master_company_id': company['master_company_id'], 'status': 'promoted'}
+    if not isinstance(verified_data, dict):
+        fail('核实后的企业资料必须是对象')
+    item = {key: verified_data.get(key) for key in
+            ('name', 'website', 'country', 'industry', 'description')}
+    item['source_url'] = candidate['source_url']
+    item['source_excerpt'] = candidate['source_excerpt']
+    with db:
+        company = discover(db, candidate['icp_id'], [item], _commit=False)[0]
+        updated = db.execute('''UPDATE prospect_candidates SET status='promoted',
+            promoted_company_id=?,reviewer=?,reviewed_at=? WHERE id=? AND status='unverified' ''',
+            (company['company_id'], reviewer, now(), candidate_id))
+        if updated.rowcount != 1:
+            fail('候选状态已改变，请重新读取后再晋升')
+    return {'candidate_id': candidate_id, **company, 'status': 'promoted'}
 
 
 class PageText(HTMLParser):
@@ -267,10 +318,13 @@ def search_candidates(db, icp_id, limit):
                 continue
         except ValueError:
             continue
-        candidates.append({'title': title, 'url': link, 'snippet': excerpt, 'status': 'unverified_search_hit'})
+        candidate = candidate_add(db, icp_id, {'name': title, 'source_url': link,
+                                               'source_excerpt': excerpt})
+        candidates.append({'candidate_id': candidate['candidate_id'], 'title': title,
+                           'url': link, 'snippet': excerpt, 'status': 'unverified_search_hit'})
         if len(candidates) >= limit:
             break
-    return {'query': terms, 'warning': '搜索结果仅供人工甄别；不会写入企业库。核实公司身份、官网与来源后使用 discover 导入。', 'search_hits': candidates}
+    return {'query': terms, 'warning': '搜索结果仅存为未核实候选，不进入企业库。请核实公司身份、官网与来源后再晋升。', 'search_hits': candidates}
 
 
 def assess(db, company_id):
@@ -438,6 +492,9 @@ def main():
     p = sub.add_parser('icp-create'); p.add_argument('file')
     p = sub.add_parser('icp-approve'); p.add_argument('id', type=int); p.add_argument('--reviewer', required=True)
     p = sub.add_parser('discover'); p.add_argument('icp_id', type=int); p.add_argument('file')
+    p = sub.add_parser('candidate-add'); p.add_argument('icp_id', type=int); p.add_argument('file')
+    p = sub.add_parser('candidate-list'); p.add_argument('icp_id', type=int)
+    p = sub.add_parser('candidate-promote'); p.add_argument('candidate_id', type=int); p.add_argument('file'); p.add_argument('--reviewer', required=True)
     p = sub.add_parser('search'); p.add_argument('icp_id', type=int); p.add_argument('--limit', type=int, default=10)
     p = sub.add_parser('fetch'); p.add_argument('company_id', type=int)
     p = sub.add_parser('evidence-add'); p.add_argument('company_id', type=int); p.add_argument('file')
@@ -464,6 +521,11 @@ def main():
             if cmd == 'icp-create': result = icp_create(db, load(args.file))
             elif cmd == 'icp-approve': result = approve_icp(db, args.id, args.reviewer)
             elif cmd == 'discover': result = discover(db, args.icp_id, load(args.file))
+            elif cmd == 'candidate-add': result = candidate_add(db, args.icp_id, load(args.file))
+            elif cmd == 'candidate-list':
+                row(db, 'SELECT id FROM icp_profiles WHERE id=?', (args.icp_id,))
+                result = [dict(item) for item in db.execute('SELECT * FROM prospect_candidates WHERE icp_id=? ORDER BY id', (args.icp_id,))]
+            elif cmd == 'candidate-promote': result = candidate_promote(db, args.candidate_id, load(args.file), args.reviewer)
             elif cmd == 'search': result = search_candidates(db, args.icp_id, args.limit)
             elif cmd == 'fetch': result = fetch_company(db, args.company_id)
             elif cmd == 'evidence-add':
