@@ -23,7 +23,7 @@ from migrations.company_icp_v2 import migrate as migrate_company_icp
 from migrations.prospect_candidates_v3 import migrate as migrate_candidates
 from migrations.evidence_category_v4 import migrate as migrate_evidence_category
 from company_identity import normalize_country, normalize_domain, normalize_name
-from evidence_service import evidence_record, validate_category
+from evidence_service import evidence_record, validate_category, validate_published_at
 
 
 
@@ -172,7 +172,9 @@ def add_evidence(db, company_id, item):
     if confidence not in ('low', 'medium', 'high'):
         fail('无效置信度')
     category = validate_category(item.get('evidence_category', 'other'))
-    db.execute('''INSERT OR IGNORE INTO evidence_records(company_id,claim,excerpt,source_url,source_type,published_at,collected_at,status,confidence,verification,evidence_category) VALUES(?,?,?,?,?,?,?,?,?,?,?)''', (company_id, require(item.get('claim'), 'claim'), excerpt, source, item.get('source_type', 'public_web'), item.get('published_at'), now(), status, confidence, verification, category))
+    collected_at = now()
+    published_at = validate_published_at(item.get('published_at'), collected_at)
+    db.execute('''INSERT OR IGNORE INTO evidence_records(company_id,claim,excerpt,source_url,source_type,published_at,collected_at,status,confidence,verification,evidence_category) VALUES(?,?,?,?,?,?,?,?,?,?,?)''', (company_id, require(item.get('claim'), 'claim'), excerpt, source, item.get('source_type', 'public_web'), published_at, collected_at, status, confidence, verification, category))
     record = row(db, '''SELECT * FROM evidence_records WHERE company_id=?
         AND source_url=? AND excerpt=?''', (company_id, source, excerpt))
     return evidence_record(record)
