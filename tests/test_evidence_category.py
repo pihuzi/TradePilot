@@ -56,7 +56,7 @@ class EvidenceCategory(unittest.TestCase):
             record = db.execute('SELECT * FROM evidence_records WHERE id=7').fetchone()
             self.assertEqual(record['evidence_category'], 'other')
             self.assertEqual(record['excerpt'], 'Belt')
-            self.assertEqual(db.execute('PRAGMA user_version').fetchone()[0], 6)
+            self.assertEqual(db.execute('PRAGMA user_version').fetchone()[0], 7)
             self.assertEqual(db.execute('PRAGMA foreign_key_check').fetchall(), [])
         with sqlite3.connect(self.path + '.pre-evidence-category-v4.bak') as backup:
             self.assertEqual(backup.execute('PRAGMA user_version').fetchone()[0], 3)

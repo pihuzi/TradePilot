@@ -8,5 +8,6 @@ __pycache__/
 *.db.pre-evidence-category-v4.bak
 *.db.pre-evidence-criteria-v5.bak
 *.db.pre-evidence-dedupe-v6.bak
+*.db.pre-evidence-status-v7.bak
 outputs/
 .env

@@ -24,6 +24,7 @@ from migrations.prospect_candidates_v3 import migrate as migrate_candidates
 from migrations.evidence_category_v4 import migrate as migrate_evidence_category
 from migrations.evidence_criteria_v5 import migrate as migrate_evidence_criteria
 from migrations.evidence_dedupe_v6 import migrate as migrate_evidence_dedupe
+from migrations.evidence_status_v7 import migrate as migrate_evidence_status
 from company_identity import normalize_country, normalize_domain, normalize_name
 from evidence_identity import content_hash, source_url_key
 from evidence_service import evidence_record, validate_category, validate_criteria, validate_published_at
@@ -139,6 +140,12 @@ def connect(path):
             with sqlite3.connect(backup_path) as backup:
                 db.backup(backup)
     migrate_evidence_dedupe(db)
+    if had_companies and db.execute('PRAGMA user_version').fetchone()[0] < 7:
+        backup_path = path + '.pre-evidence-status-v7.bak'
+        if not os.path.exists(backup_path):
+            with sqlite3.connect(backup_path) as backup:
+                db.backup(backup)
+    migrate_evidence_status(db)
     return db
 
 
@@ -203,7 +210,9 @@ def add_evidence(db, company_id, item):
             excerpt, source, source_type, published_at, collected_at,
             status, confidence, verification, category, digest, source_key))
         existing = row(db, '''SELECT * FROM evidence_records WHERE company_id=?
-            AND source_url=? AND excerpt=?''', (company_id, source, excerpt))
+            AND source_url=? AND excerpt=? AND status=? AND source_type=?
+            AND evidence_category=?''',
+            (company_id, source, excerpt, status, source_type, category))
     record = existing
     for icp_id, key, value in criteria:
         db.execute('''INSERT OR IGNORE INTO evidence_icp_criteria
