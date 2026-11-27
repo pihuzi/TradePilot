@@ -21,8 +21,9 @@ from html.parser import HTMLParser
 from migrations.company_master_v1 import is_legacy, migrate
 from migrations.company_icp_v2 import migrate as migrate_company_icp
 from migrations.prospect_candidates_v3 import migrate as migrate_candidates
+from migrations.evidence_category_v4 import migrate as migrate_evidence_category
 from company_identity import normalize_country, normalize_domain, normalize_name
-from evidence_service import evidence_record
+from evidence_service import evidence_record, validate_category
 
 
 
@@ -117,6 +118,12 @@ def connect(path):
             with sqlite3.connect(backup_path) as backup:
                 db.backup(backup)
     migrate_candidates(db)
+    if had_companies and db.execute('PRAGMA user_version').fetchone()[0] < 4:
+        backup_path = path + '.pre-evidence-category-v4.bak'
+        if not os.path.exists(backup_path):
+            with sqlite3.connect(backup_path) as backup:
+                db.backup(backup)
+    migrate_evidence_category(db)
     return db
 
 
@@ -164,10 +171,23 @@ def add_evidence(db, company_id, item):
     confidence = item.get('confidence', 'low')
     if confidence not in ('low', 'medium', 'high'):
         fail('无效置信度')
-    db.execute('''INSERT OR IGNORE INTO evidence_records(company_id,claim,excerpt,source_url,source_type,published_at,collected_at,status,confidence,verification) VALUES(?,?,?,?,?,?,?,?,?,?)''', (company_id, require(item.get('claim'), 'claim'), excerpt, source, item.get('source_type', 'public_web'), item.get('published_at'), now(), status, confidence, verification))
+    category = validate_category(item.get('evidence_category', 'other'))
+    db.execute('''INSERT OR IGNORE INTO evidence_records(company_id,claim,excerpt,source_url,source_type,published_at,collected_at,status,confidence,verification,evidence_category) VALUES(?,?,?,?,?,?,?,?,?,?,?)''', (company_id, require(item.get('claim'), 'claim'), excerpt, source, item.get('source_type', 'public_web'), item.get('published_at'), now(), status, confidence, verification, category))
     record = row(db, '''SELECT * FROM evidence_records WHERE company_id=?
         AND source_url=? AND excerpt=?''', (company_id, source, excerpt))
     return evidence_record(record)
+
+
+def list_evidence(db, company_id, category=None):
+    row(db, 'SELECT id FROM companies WHERE id=?', (company_id,))
+    if category is None:
+        records = db.execute('SELECT * FROM evidence_records WHERE company_id=? ORDER BY id',
+                             (company_id,))
+    else:
+        records = db.execute('''SELECT * FROM evidence_records
+            WHERE company_id=? AND evidence_category=? ORDER BY id''',
+            (company_id, validate_category(category)))
+    return [evidence_record(record) for record in records]
 
 
 def verify_evidence(db, identifier, reviewer):
@@ -465,7 +485,7 @@ def enrichment(db, company_id, provider, operation, cost, budget, approved):
 
 def report(db, company_id):
     c = row(db, 'SELECT * FROM companies WHERE id=?', (company_id,))
-    ev = [evidence_record(x) for x in db.execute('SELECT * FROM evidence_records WHERE company_id=?', (company_id,))]
+    ev = list_evidence(db, company_id)
     people = [dict(x) for x in db.execute('SELECT * FROM contacts WHERE company_id=?', (company_id,))]
     for person in people:
         person['email'] = person['email'] if person['verification'] == 'verified' else None
@@ -502,6 +522,7 @@ def main():
     p = sub.add_parser('search'); p.add_argument('icp_id', type=int); p.add_argument('--limit', type=int, default=10)
     p = sub.add_parser('fetch'); p.add_argument('company_id', type=int)
     p = sub.add_parser('evidence-add'); p.add_argument('company_id', type=int); p.add_argument('file')
+    p = sub.add_parser('evidence-list'); p.add_argument('company_id', type=int); p.add_argument('--category')
     p = sub.add_parser('evidence-verify'); p.add_argument('id', type=int); p.add_argument('--reviewer', required=True)
     p = sub.add_parser('assess'); p.add_argument('company_id', type=int)
     p = sub.add_parser('qualify'); p.add_argument('company_id', type=int); p.add_argument('decision', choices=['qualified', 'rejected']); p.add_argument('--reviewer', required=True)
@@ -536,6 +557,7 @@ def main():
                 row(db, 'SELECT id FROM companies WHERE id=?', (args.company_id,))
                 with db: evidence = add_evidence(db, args.company_id, load(args.file))
                 result = {'company_id': args.company_id, 'status': 'recorded', 'evidence': evidence}
+            elif cmd == 'evidence-list': result = list_evidence(db, args.company_id, args.category)
             elif cmd == 'evidence-verify':
                 result = verify_evidence(db, args.id, args.reviewer)
             elif cmd == 'assess': result = assess(db, args.company_id)

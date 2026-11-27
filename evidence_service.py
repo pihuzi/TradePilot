@@ -1,4 +1,11 @@
 """Canonical evidence representation shared by CLI and reports."""
+from migrations.evidence_category_v4 import CATEGORIES
+
+
+def validate_category(category):
+    if category not in CATEGORIES:
+        raise ValueError('无效证据类别')
+    return category
 
 
 def evidence_record(db_row):
