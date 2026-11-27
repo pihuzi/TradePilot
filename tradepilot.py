@@ -19,6 +19,7 @@ from email.message import EmailMessage
 from html.parser import HTMLParser
 from migrations.company_master_v1 import is_legacy, migrate
 from migrations.company_icp_v2 import migrate as migrate_company_icp
+from company_identity import normalize_country, normalize_domain, normalize_name
 
 
 
@@ -44,8 +45,7 @@ def url(value):
 
 
 def domain(value):
-    host = urllib.parse.urlparse(url(value)).hostname.lower()
-    return host[4:] if host.startswith('www.') else host
+    return normalize_domain(url(value))
 
 
 def public_url(value):
@@ -177,17 +177,18 @@ def discover(db, icp_id, companies):
     results = []
     with db:
         for item in companies:
-            website = url(item.get('website'))
-            source = url(item.get('source_url'))
-            name = require(item.get('name'), 'name').strip()
+            website = url(item.get('website')).strip()
+            source = url(item.get('source_url')).strip()
+            name = normalize_name(item.get('name'))
+            country = normalize_country(item.get('country'))
             host = domain(website)
             db.execute('''INSERT INTO company_master(name,country,website,domain,industry,description,created_at)
                 VALUES(?,?,?,?,?,?,?) ON CONFLICT(domain) DO NOTHING''',
-                (name, item.get('country'), website, host, item.get('industry'), item.get('description'), now()))
+                (name, country, website, host, item.get('industry'), item.get('description'), now()))
             master = row(db, 'SELECT id FROM company_master WHERE domain=?', (host,))
             db.execute('''INSERT INTO companies(icp_id,name,country,website,domain,industry,description,created_at,master_company_id)
                 VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(icp_id,domain) DO NOTHING''',
-                (icp_id, name, item.get('country'), website, host, item.get('industry'), item.get('description'), now(), master['id']))
+                (icp_id, name, country, website, host, item.get('industry'), item.get('description'), now(), master['id']))
             company = row(db, 'SELECT id,master_company_id FROM companies WHERE icp_id=? AND domain=?', (icp_id, host))
             if not db.execute("SELECT 1 FROM evidence_records WHERE company_id=? AND source_url=? AND source_type='discovery'", (company['id'], source)).fetchone():
                 add_evidence(db, company['id'], {'claim': '公开来源提及此候选企业（尚未验证业务匹配）', 'excerpt': item.get('source_excerpt') or name, 'source_url': source, 'source_type': 'discovery', 'status': 'observed', 'confidence': 'low'})
@@ -276,7 +277,8 @@ def assess(db, company_id):
     company = row(db, 'SELECT * FROM companies WHERE id=?', (company_id,))
     icp = json.loads(row(db, 'SELECT data FROM icp_profiles WHERE id=?', (company['icp_id'],))['data'])
     evidence = db.execute('SELECT * FROM evidence_records WHERE company_id=? ORDER BY id', (company_id,)).fetchall()
-    country = bool(company['country'] and company['country'].casefold() in [x.casefold() for x in icp['countries']])
+    country = bool(company['country'] and normalize_country(company['country']).casefold()
+                   in [normalize_country(x).casefold() for x in icp['countries']])
     industry = bool(company['industry'] and company['industry'].casefold() in [x.casefold() for x in icp['industries']])
     verified = [e for e in evidence if e['status'] == 'observed' and e['verification'] == 'verified' and e['source_type'] != 'discovery']
     score = 25 * country + 25 * industry + min(40, len(verified) * 20) + (10 if any(e['source_type'] == 'official_website' for e in verified) else 0)
