@@ -23,7 +23,9 @@ from migrations.company_icp_v2 import migrate as migrate_company_icp
 from migrations.prospect_candidates_v3 import migrate as migrate_candidates
 from migrations.evidence_category_v4 import migrate as migrate_evidence_category
 from migrations.evidence_criteria_v5 import migrate as migrate_evidence_criteria
+from migrations.evidence_dedupe_v6 import migrate as migrate_evidence_dedupe
 from company_identity import normalize_country, normalize_domain, normalize_name
+from evidence_identity import content_hash, source_url_key
 from evidence_service import evidence_record, validate_category, validate_criteria, validate_published_at
 
 
@@ -131,6 +133,12 @@ def connect(path):
             with sqlite3.connect(backup_path) as backup:
                 db.backup(backup)
     migrate_evidence_criteria(db)
+    if had_companies and db.execute('PRAGMA user_version').fetchone()[0] < 6:
+        backup_path = path + '.pre-evidence-dedupe-v6.bak'
+        if not os.path.exists(backup_path):
+            with sqlite3.connect(backup_path) as backup:
+                db.backup(backup)
+    migrate_evidence_dedupe(db)
     return db
 
 
@@ -182,9 +190,21 @@ def add_evidence(db, company_id, item):
     collected_at = now()
     published_at = validate_published_at(item.get('published_at'), collected_at)
     criteria = validate_criteria(db, company_id, item.get('related_icp_criteria', []))
-    db.execute('''INSERT OR IGNORE INTO evidence_records(company_id,claim,excerpt,source_url,source_type,published_at,collected_at,status,confidence,verification,evidence_category) VALUES(?,?,?,?,?,?,?,?,?,?,?)''', (company_id, require(item.get('claim'), 'claim'), excerpt, source, item.get('source_type', 'public_web'), published_at, collected_at, status, confidence, verification, category))
-    record = row(db, '''SELECT * FROM evidence_records WHERE company_id=?
-        AND source_url=? AND excerpt=?''', (company_id, source, excerpt))
+    digest, source_key = content_hash(excerpt), source_url_key(source)
+    source_type = item.get('source_type', 'public_web')
+    existing = db.execute('''SELECT * FROM evidence_records WHERE company_id=?
+        AND content_hash=? AND status=? AND source_type=? AND evidence_category=?
+        ORDER BY id LIMIT 1''', (company_id, digest, status, source_type, category)).fetchone()
+    if existing is None:
+        db.execute('''INSERT OR IGNORE INTO evidence_records(company_id,claim,excerpt,
+            source_url,source_type,published_at,collected_at,status,confidence,verification,
+            evidence_category,content_hash,source_url_key)
+            VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)''', (company_id, require(item.get('claim'), 'claim'),
+            excerpt, source, source_type, published_at, collected_at,
+            status, confidence, verification, category, digest, source_key))
+        existing = row(db, '''SELECT * FROM evidence_records WHERE company_id=?
+            AND source_url=? AND excerpt=?''', (company_id, source, excerpt))
+    record = existing
     for icp_id, key, value in criteria:
         db.execute('''INSERT OR IGNORE INTO evidence_icp_criteria
             (evidence_id,icp_id,criterion_key,criterion_value) VALUES(?,?,?,?)''',
@@ -372,8 +392,9 @@ def assess(db, company_id):
     country = bool(company['country'] and normalize_country(company['country']).casefold()
                    in [normalize_country(x).casefold() for x in icp['countries']])
     industry = bool(company['industry'] and company['industry'].casefold() in [x.casefold() for x in icp['industries']])
-    verified = [e for e in evidence if e['status'] == 'observed' and e['verification'] == 'verified' and e['source_type'] != 'discovery']
-    score = 25 * country + 25 * industry + min(40, len(verified) * 20) + (10 if any(e['source_type'] == 'official_website' for e in verified) else 0)
+    verified_all = [e for e in evidence if e['status'] == 'observed' and e['verification'] == 'verified' and e['source_type'] != 'discovery']
+    verified = list({e['content_hash'] or e['id']: e for e in verified_all}.values())
+    score = 25 * country + 25 * industry + min(40, len(verified) * 20) + (10 if any(e['source_type'] == 'official_website' for e in verified_all) else 0)
     decision = 'pending_review' if score >= 60 and verified else 'researching'
     rationale = f"国家匹配={country}; 行业匹配={industry}; 已核验非发现证据={len(verified)}。公开信号不证明采购意向。"
     with db:
