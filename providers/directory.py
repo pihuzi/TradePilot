@@ -2,6 +2,7 @@
 
 from domain.common import url
 from domain.company_identity import normalize_country, normalize_name
+from domain.candidate_identity import country_key
 from providers.discovery_contract import DiscoveryProvider, DiscoveryProviderError
 
 
@@ -24,7 +25,7 @@ class DirectoryProvider(DiscoveryProvider):
             raise DiscoveryProviderError('INVALID_INPUT', 'Directory items must be an array')
         if not isinstance(limit, int) or isinstance(limit, bool) or limit < 1:
             raise DiscoveryProviderError('INVALID_INPUT', 'Directory limit must be positive')
-        countries = {normalize_country(value).casefold() for value in filters.get('countries', [])}
+        countries = {country_key(value) for value in filters.get('countries', [])}
         industries = {value.casefold() for value in filters.get('industries', [])}
         results = []
         for item in self.items:
@@ -44,7 +45,7 @@ class DirectoryProvider(DiscoveryProvider):
                     raise ValueError('industry must be text')
             except ValueError as exc:
                 raise DiscoveryProviderError('INVALID_RESULT', f'Directory record: {exc}') from exc
-            if country and countries and country.casefold() not in countries:
+            if country and countries and country_key(country) not in countries:
                 continue
             if industry and industries and industry.casefold() not in industries:
                 continue

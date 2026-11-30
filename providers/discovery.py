@@ -5,6 +5,7 @@ import xml.etree.ElementTree as ET
 
 from domain.common import url
 from domain.company_identity import normalize_country, normalize_domain, normalize_name
+from domain.candidate_identity import normalize_candidate
 from providers.discovery_contract import (DiscoveryProvider, DiscoveryProviderError,
                                           create_provider, register_provider, validate_result)
 from providers.directory import DirectoryProvider
@@ -95,11 +96,12 @@ def discover_from_providers(db, icp_id: int, providers: list[DiscoveryProvider],
             validate_result(provider, item)
             findings.append((provider, item))
     for provider, item in findings:
-        name = normalize_name(item.get('name'))
-        country = normalize_country(item.get('country'))
-        website = url(item['website']) if item.get('website') else None
-        source_url = url(item.get('source_url'))
-        reason = item['discovery_reason']
+        candidate = normalize_candidate(item)
+        name = candidate['name']
+        country = candidate['country']
+        website = candidate['website']
+        source_url = candidate['source_url']
+        reason = candidate['discovery_reason']
         identifier = _existing_candidate(db, icp_id, name, country, website)
         if identifier is None:
             identifier = candidate_add(db, icp_id, {'name': name, 'country': country,
@@ -116,7 +118,7 @@ def discover_from_providers(db, icp_id: int, providers: list[DiscoveryProvider],
                     VALUES(?,?,?,?,?,?)''', (identifier, item['signal_type'], item['signal_text'],
                                               source_url, item['observed_at'], now()))
         candidates[identifier] = {'candidate_id': identifier, 'name': name,
-                                  'domain': normalize_domain(website) if website else None}
+                                  'domain': candidate['domain']}
     return {'icp_id': icp_id, 'strategy': strategy, 'candidates': list(candidates.values())}
 
 

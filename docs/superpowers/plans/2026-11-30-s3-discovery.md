@@ -81,10 +81,10 @@
 
 **Interface:** `normalize_candidate(raw: dict) -> dict` returns normalized name, domain, country, source and reason while retaining raw values in provenance.
 
-- [ ] Test Unicode names, `www` domains, country abbreviations and missing values.
-- [ ] Observe the focused failure.
-- [ ] Centralize normalization and use it for every Provider result.
-- [ ] Verify and commit S3-06.
+- [x] Test Unicode names, `www` domains, country abbreviations and missing values.
+- [x] Observe the focused failure.
+- [x] Centralize normalization and use it for every Provider result.
+- [x] Verify and commit S3-06.
 
 ### S3-07 Candidate dedupe
 
