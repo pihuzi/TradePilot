@@ -64,7 +64,7 @@ class EvidenceStatus(unittest.TestCase):
             db.execute("INSERT INTO evidence_records(id,company_id,claim,excerpt,source_url,source_type,collected_at,status,confidence,verification,evidence_category,content_hash,source_url_key) VALUES(7,1,'Product','Belt','https://example.org/products','official_website','2026-01-02','inferred','low','unverified','product','hash','https://example.org/products')")
             db.execute("INSERT INTO evidence_icp_criteria(evidence_id,icp_id,criterion_key,criterion_value) VALUES(7,1,'product','Belt')")
         with tp.connect(self.path) as db:
-            self.assertEqual(db.execute('PRAGMA user_version').fetchone()[0], 20)
+            self.assertEqual(db.execute('PRAGMA user_version').fetchone()[0], 21)
             self.assertEqual(db.execute('SELECT status FROM evidence_records WHERE id=7').fetchone()[0], 'inferred')
             self.assertEqual(db.execute('SELECT evidence_id FROM evidence_icp_criteria').fetchone()[0], 7)
             self.assertEqual(db.execute('PRAGMA foreign_key_check').fetchall(), [])

@@ -414,9 +414,10 @@ def enrichment(db, company_id, provider, operation, cost, budget, approved):
 
 def report(db, company_id):
     from services.contact_roles import classify_contact_role
+    from services.contact_email import email_status
     c = row(db, 'SELECT * FROM companies WHERE id=?', (company_id,))
     ev = list_evidence(db, company_id)
-    people = [{**dict(x), **classify_contact_role(x['job_title'])}
+    people = [{**dict(x), **classify_contact_role(x['job_title']), **email_status(db, x)}
               for x in db.execute('SELECT * FROM contacts WHERE company_id=? ORDER BY id',
                                   (company_id,))]
     for person in people:

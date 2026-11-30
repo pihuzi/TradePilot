@@ -69,6 +69,10 @@ def _execute(db, operation: str, data: dict):
         return core.contact(db, data['company_id'], data['contact'])
     if operation == 'contact-verify':
         return core.verify_contact(db, data['id'], data['reviewer'])
+    if operation == 'contact-delivery-record':
+        from services.contact_email import record_delivery_check
+        return record_delivery_check(db, data['id'], data['status'],
+                                     data['source'], data['reviewer'])
     if operation == 'draft':
         draft = data['draft']
         return core.draft(db, data['company_id'], data['contact_id'], draft.get('subject'), draft.get('body'))
