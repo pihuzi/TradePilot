@@ -6,7 +6,7 @@ from urllib.parse import urldefrag, urljoin, urlsplit
 
 from domain.company_identity import normalize_domain
 
-PAGE_PATHS = ('about', 'company', 'product', 'solution', 'application',
+PAGE_PATHS = ('about', 'company', 'product', 'solution', 'service', 'application',
               'industr', 'manufactur', 'facilit', 'equipment', 'machine',
               'news', 'project', 'career', 'job', 'procurement', 'supplier')
 

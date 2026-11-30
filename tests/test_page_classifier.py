@@ -10,6 +10,7 @@ class PageClassifierTests(unittest.TestCase):
         cases = {
             'https://example.org/about': ('about', 'other'),
             'https://example.org/products': ('product', 'product'),
+            'https://example.org/services': ('service', 'other'),
             'https://example.org/applications': ('application', 'industry'),
             'https://example.org/industries': ('industry', 'industry'),
             'https://example.org/facilities': ('manufacturing', 'process'),

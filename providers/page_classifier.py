@@ -6,6 +6,7 @@ from urllib.parse import urlsplit
 RULES = (
     (('about', 'company', 'who-we-are'), 'about', 'other'),
     (('product', 'solution'), 'product', 'product'),
+    (('service',), 'service', 'other'),
     (('application',), 'application', 'industry'),
     (('industr', 'market'), 'industry', 'industry'),
     (('manufactur', 'facilit', 'process'), 'manufacturing', 'process'),

@@ -9,6 +9,7 @@ from providers.web import NoRedirect
 from providers.page_discovery import discover_pages
 from providers.page_classifier import classify_page
 from services import core
+from services.company_profile import extract_company_profile
 
 class PageContent(HTMLParser):
     def __init__(self):
@@ -44,10 +45,11 @@ def fetch_research_page(url):
 def research_website(db, company_id, *, fetcher=None, max_pages=6):
     if not isinstance(max_pages, int) or not 1 <= max_pages <= 10:
         raise ValueError('max_pages 必须在 1 至 10 之间')
-    company = core.row(db, 'SELECT website,domain FROM companies WHERE id=?', (company_id,))
+    company = core.row(db, 'SELECT website,domain,country FROM companies WHERE id=?', (company_id,))
     root = company['website']
     fetch = fetcher or fetch_research_page
     pages = []
+    raw_pages = []
     negatives = []
     signals = []
     for discovered in discover_pages(root, fetch, max_pages=max_pages):
@@ -57,6 +59,8 @@ def research_website(db, company_id, *, fetcher=None, max_pages=6):
         excerpt = re.sub(r'\s+', ' ', ' '.join(parsed.text)).strip()[:500]
         classification = classify_page(current, html)
         category = classification['evidence_category']
+        raw_pages.append({'url': current, 'html': html,
+                          'page_type': classification['page_type']})
         page = {'url': current, 'category': category,
                 'page_type': classification['page_type'], 'excerpt': excerpt}
         pages.append(page)
@@ -78,6 +82,7 @@ def research_website(db, company_id, *, fetcher=None, max_pages=6):
                                 'interpretation': '招聘页面是研究线索，不证明采购意向'})
     assessment = core.assess(db, company_id)
     return {'company_id': company_id, 'pages': pages,
+            'profile': extract_company_profile(raw_pages, country=company['country']),
             'qualification': assessment,
             'negative_evidence': negatives, 'signals': signals,
             'unknowns': ['页面文本尚未人工核验；未发现的信息保持未知'],

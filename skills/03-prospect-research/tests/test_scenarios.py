@@ -2,6 +2,16 @@ from tests.skill_scenario_fixture import SkillScenario
 
 
 class ResearchScenarios(SkillScenario):
+    def test_research_output_contains_sourced_structured_product(self):
+        from providers.research import research_website
+        company_id = self.company()
+        pages = {'https://example.org': '<a href="/products">Products</a>',
+                 'https://example.org/products': '<h1>Products</h1><ul><li>PU conveyor belts</li></ul>'}
+        result = research_website(self.db, company_id, fetcher=lambda url: pages[url])
+        self.assertEqual(result['profile']['products'][0]['value'], 'PU conveyor belts')
+        self.assertEqual(result['profile']['products'][0]['source_url'],
+                         'https://example.org/products')
+
     def test_research_crawls_multiple_pages_with_unverified_evidence(self):
         from providers.research import research_website
         company_id = self.company()
