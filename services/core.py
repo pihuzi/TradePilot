@@ -315,9 +315,14 @@ def contact(db, company_id, data):
     email = data.get('email')
     if email and not re.fullmatch(r'[^\s@]+@[^\s@]+\.[^\s@]+', email):
         fail('邮箱格式无效')
+    collected_at = now()
     with db:
-        identifier = db.execute('INSERT INTO contacts(company_id,name,job_title,email,source_url) VALUES(?,?,?,?,?)', (company_id, data.get('name'), title, email, source)).lastrowid
+        identifier = db.execute('''INSERT INTO contacts
+            (company_id,name,job_title,email,source_url,source_collected_at)
+            VALUES(?,?,?,?,?,?)''', (company_id, data.get('name'), title, email,
+                                    source, collected_at)).lastrowid
     return {'contact_id': identifier, 'verification': 'unverified',
+            'source_url': source, 'source_collected_at': collected_at,
             **classify_contact_role(title),
             'note': '岗位不等于采购决策权限；发送前需人工核验地址及合规性'}
 

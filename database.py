@@ -8,7 +8,7 @@ from migrations import (company_master_v1, company_icp_v2, prospect_candidates_v
                         workflow_events_v10, approval_records_v11, task_errors_v12,
                         call_usage_v13, skill_version_v14, candidate_sources_v15,
                         inbound_replies_v16, candidate_signals_v17, paid_discovery_v18,
-                        discovery_runs_v19)
+                        discovery_runs_v19, contact_source_v20)
 
 
 MIGRATIONS = (
@@ -31,6 +31,7 @@ MIGRATIONS = (
     (17, 'candidate-signals-v17', candidate_signals_v17),
     (18, 'paid-discovery-v18', paid_discovery_v18),
     (19, 'discovery-runs-v19', discovery_runs_v19),
+    (20, 'contact-source-v20', contact_source_v20),
 )
 LATEST_VERSION = MIGRATIONS[-1][0]
 
