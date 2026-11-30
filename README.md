@@ -1,5 +1,7 @@
 # TradePilot · AI 海外 B2B 客户开发 Agent
 
+TradePilot 原创代码采用 [MIT License](LICENSE)。若以 Ekko Studio 作为商业运行宿主，还须遵守其独立的 BSL 1.1 授权条件；详见 [许可证与来源说明](doc/S1-22-许可证与来源.md)。
+
 依据 [概要方案](doc/概要方案.md) 与 [设计规范](doc/设计规范.md) 实现的标准库 Python + SQLite 试点工作流。五个业务 Skill 位于 `skills/`，由 Ekko Studio/Agent Runtime 主控按需调用根目录 CLI；**没有独立 Web 前端，也没有内置模型或伪造的搜索结果**。CLI 的 JSON 输出可供 Agent 编排和 Markdown 报告生成。
 
 ## Studio 聊天式使用（推荐）
