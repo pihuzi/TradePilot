@@ -29,6 +29,7 @@ from migrations.task_runs_v8 import migrate as migrate_task_runs
 from migrations.skill_runs_v9 import migrate as migrate_skill_runs
 from migrations.workflow_events_v10 import migrate as migrate_workflow_events
 from migrations.approval_records_v11 import migrate as migrate_approvals
+from migrations.task_errors_v12 import migrate as migrate_task_errors
 from task_runtime import begin_task, finish_task
 from skill_runtime import CLI_SKILLS, begin_skill, finish_skill
 from workflow_events import record_transition
@@ -178,6 +179,12 @@ def connect(path):
             with sqlite3.connect(backup_path) as backup:
                 db.backup(backup)
     migrate_approvals(db)
+    if had_companies and db.execute('PRAGMA user_version').fetchone()[0] < 12:
+        backup_path = path + '.pre-task-errors-v12.bak'
+        if not os.path.exists(backup_path):
+            with sqlite3.connect(backup_path) as backup:
+                db.backup(backup)
+    migrate_task_errors(db)
     return db
 
 
@@ -598,6 +605,7 @@ def stats(db):
 def main():
     parser = argparse.ArgumentParser(description='TradePilot 证据驱动海外 B2B 客户开发（无独立 Web UI）')
     parser.add_argument('--db', default='tradepilot.db', help='SQLite 路径')
+    parser.add_argument('--retry-of', help='将本次执行关联到同类型失败任务的 task_id')
     sub = parser.add_subparsers(dest='command', required=True)
     p = sub.add_parser('开始开发客户', aliases=['start'], help='启动/恢复交互式引导')
     p.add_argument('--new', action='store_true', help='新建一轮（默认恢复上次未完成轮次）')
@@ -632,10 +640,14 @@ def main():
         with connect(args.db) as db:
             cmd = args.command
             if cmd in ('开始开发客户', 'start'):
+                if args.retry_of:
+                    fail('交互引导请使用原轮次恢复，不使用任务重试参数')
                 from wizard import run
                 run(db, new=args.new, run_id=args.run_id, output=args.output)
                 return
-            task_id = begin_task(db, f'cli.{cmd}')
+            if cmd == 'send' and args.retry_of:
+                fail('邮件发送重试需要先确认投递状态和幂等键')
+            task_id = begin_task(db, f'cli.{cmd}', retry_of_task_id=args.retry_of)
             skill_run_id = begin_skill(db, task_id, CLI_SKILLS[cmd],
                                        {key: value for key, value in vars(args).items() if key != 'db'})
             if cmd == 'icp-create': result = icp_create(db, load(args.file))
@@ -675,7 +687,7 @@ def main():
         if skill_run_id is not None:
             finish_skill(db, skill_run_id, 'failed', {'error': str(exc)})
         if task_id is not None:
-            finish_task(db, task_id, 'failed')
+            finish_task(db, task_id, 'failed', exc)
         print(f'错误: {exc}', file=sys.stderr)
         sys.exit(1)
 

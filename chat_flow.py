@@ -261,11 +261,11 @@ def step(db, conversation, payload, output='outputs'):
                                    {'stage': stage, 'payload': payload, 'run_id': previous['id'] if previous else None})
     try:
         result = _step(db, conversation, payload, output)
-    except Exception:
+    except Exception as exc:
         db.rollback()
         if skill_run_id is not None:
             finish_skill(db, skill_run_id, 'failed')
-        finish_task(db, task_id, 'failed')
+        finish_task(db, task_id, 'failed', exc)
         raise
     if skill_run_id is not None:
         finish_skill(db, skill_run_id, 'completed', result)

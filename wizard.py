@@ -305,6 +305,7 @@ def _run(db, *, new=False, run_id=None, output='outputs', task_id=None):
             elif stage == 'export': print(f'已生成交付文件：{export(db, session, output)}')
         except (ValueError, OSError, json.JSONDecodeError) as exc:
             status = 'failed'
+            session['_task_error'] = exc
             print(f'输入或操作出错：{exc}。进度保留在当前阶段，修正后重新运行。')
             stop = True
         except (KeyboardInterrupt, EOFError):
@@ -326,10 +327,11 @@ def run(db, *, new=False, run_id=None, output='outputs'):
     task_id = begin_task(db, 'wizard.run')
     try:
         session = _run(db, new=new, run_id=run_id, output=output, task_id=task_id)
-    except Exception:
+    except Exception as exc:
         db.rollback()
-        finish_task(db, task_id, 'failed')
+        finish_task(db, task_id, 'failed', exc)
         raise
-    finish_task(db, task_id, 'completed')
+    error = session.pop('_task_error', None)
+    finish_task(db, task_id, 'failed' if error else 'completed', error)
     session['task_id'] = task_id
     return session
