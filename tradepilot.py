@@ -28,9 +28,11 @@ from migrations.evidence_status_v7 import migrate as migrate_evidence_status
 from migrations.task_runs_v8 import migrate as migrate_task_runs
 from migrations.skill_runs_v9 import migrate as migrate_skill_runs
 from migrations.workflow_events_v10 import migrate as migrate_workflow_events
+from migrations.approval_records_v11 import migrate as migrate_approvals
 from task_runtime import begin_task, finish_task
 from skill_runtime import CLI_SKILLS, begin_skill, finish_skill
 from workflow_events import record_transition
+from approval_service import record_approval
 from company_identity import normalize_country, normalize_domain, normalize_name
 from evidence_identity import content_hash, source_url_key
 from evidence_service import evidence_record, validate_category, validate_criteria, validate_published_at
@@ -170,6 +172,12 @@ def connect(path):
             with sqlite3.connect(backup_path) as backup:
                 db.backup(backup)
     migrate_workflow_events(db)
+    if had_companies and db.execute('PRAGMA user_version').fetchone()[0] < 11:
+        backup_path = path + '.pre-approval-records-v11.bak'
+        if not os.path.exists(backup_path):
+            with sqlite3.connect(backup_path) as backup:
+                db.backup(backup)
+    migrate_approvals(db)
     return db
 
 
@@ -199,10 +207,11 @@ def approve_icp(db, identifier, reviewer):
     rec = row(db, 'SELECT * FROM icp_profiles WHERE id=?', (identifier,))
     if rec['status'] != 'draft':
         fail('ICP 不是待审批状态')
-    db.execute("UPDATE icp_profiles SET status='approved' WHERE id=?", (identifier,))
-    record_transition(db, 'icp', identifier, 'draft', 'approved')
-    db.execute('INSERT INTO approval_records(object_type,object_id,decision,reviewer,created_at) VALUES(?,?,?,?,?)', ('icp', identifier, 'approved', require(reviewer, 'reviewer'), now()))
-    db.commit()
+    reviewer = require(reviewer, 'reviewer')
+    with db:
+        db.execute("UPDATE icp_profiles SET status='approved' WHERE id=?", (identifier,))
+        record_transition(db, 'icp', identifier, 'draft', 'approved')
+        record_approval(db, 'icp', identifier, 'approved', reviewer)
     return {'icp_id': identifier, 'status': 'approved'}
 
 
@@ -265,7 +274,7 @@ def verify_evidence(db, identifier, reviewer):
     with db:
         db.execute("UPDATE evidence_records SET verification='verified' WHERE id=?", (identifier,))
         record_transition(db, 'evidence', identifier, e['verification'], 'verified')
-        db.execute('INSERT INTO approval_records(object_type,object_id,decision,reviewer,created_at) VALUES(?,?,?,?,?)', ('evidence', identifier, 'verified', require(reviewer, 'reviewer'), now()))
+        record_approval(db, 'evidence', identifier, 'verified', reviewer)
     return evidence_record(row(db, 'SELECT * FROM evidence_records WHERE id=?', (identifier,)), db)
 
 
@@ -342,6 +351,7 @@ def candidate_promote(db, candidate_id, verified_data, reviewer):
         if updated.rowcount != 1:
             fail('候选状态已改变，请重新读取后再晋升')
         record_transition(db, 'candidate', candidate_id, 'unverified', 'promoted')
+        record_approval(db, 'candidate', candidate_id, 'promoted', reviewer)
     return {'candidate_id': candidate_id, **company, 'status': 'promoted'}
 
 
@@ -453,7 +463,7 @@ def qualify(db, company_id, reviewer, decision):
     with db:
         db.execute('UPDATE companies SET status=? WHERE id=?', (decision, company_id))
         record_transition(db, 'company', company_id, 'pending_review', decision)
-        db.execute('INSERT INTO approval_records(object_type,object_id,decision,reviewer,created_at) VALUES(?,?,?,?,?)', ('qualification', company_id, decision, require(reviewer, 'reviewer'), now()))
+        record_approval(db, 'qualification', company_id, decision, reviewer)
     return {'company_id': company_id, 'status': decision}
 
 
@@ -476,7 +486,7 @@ def verify_contact(db, identifier, reviewer):
     with db:
         db.execute("UPDATE contacts SET verification='verified' WHERE id=?", (identifier,))
         record_transition(db, 'contact', identifier, person['verification'], 'verified')
-        db.execute('INSERT INTO approval_records(object_type,object_id,decision,reviewer,created_at) VALUES(?,?,?,?,?)', ('contact', identifier, 'verified', require(reviewer, 'reviewer'), now()))
+        record_approval(db, 'contact', identifier, 'verified', reviewer)
     return {'contact_id': identifier, 'verification': 'verified', 'note': '人工核验记录不等于技术邮箱投递验证'}
 
 
@@ -499,7 +509,7 @@ def approve_draft(db, identifier, reviewer):
     with db:
         db.execute("UPDATE outreach_drafts SET status='approved' WHERE id=?", (identifier,))
         record_transition(db, 'draft', identifier, 'pending', 'approved')
-        db.execute('INSERT INTO approval_records(object_type,object_id,decision,reviewer,created_at) VALUES(?,?,?,?,?)', ('outreach', identifier, 'approved', require(reviewer, 'reviewer'), now()))
+        record_approval(db, 'outreach', identifier, 'approved', reviewer)
     return {'draft_id': identifier, 'status': 'approved'}
 
 
@@ -558,7 +568,7 @@ def enrichment(db, company_id, provider, operation, cost, budget, approved):
         fail('费用超出预算或未获得人工审批')
     # No provider credentials or API adapter configured: record authorization, not a fictitious successful lookup.
     with db:
-        db.execute('INSERT INTO approval_records(object_type,object_id,decision,reviewer,created_at) VALUES(?,?,?,?,?)', ('enrichment', company_id, 'approved', approved, now()))
+        record_approval(db, 'enrichment', company_id, 'approved', approved)
         db.execute('INSERT INTO data_source_logs(company_id,provider,operation,cost,result,created_at) VALUES(?,?,?,?,?,?)', (company_id, provider, operation, 0, 'authorized_not_executed', now()))
     return {'status': 'authorized_not_executed', 'estimated_cost': cost, 'actual_cost': 0, 'note': '尚未接入供应商 API，未执行付费查询'}
 
