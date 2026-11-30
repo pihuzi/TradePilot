@@ -2,12 +2,11 @@
 
 from html.parser import HTMLParser
 import re
-import urllib.parse
 import urllib.request
 
 from domain.common import public_url
-from domain.company_identity import normalize_domain
 from providers.web import NoRedirect
+from providers.page_discovery import discover_pages
 from services import core
 
 PAGE_RULES = (
@@ -64,22 +63,12 @@ def research_website(db, company_id, *, fetcher=None, max_pages=6):
         raise ValueError('max_pages 必须在 1 至 10 之间')
     company = core.row(db, 'SELECT website,domain FROM companies WHERE id=?', (company_id,))
     root = company['website']
-    expected_domain = company['domain']
     fetch = fetcher or fetch_research_page
-    queue = [root]
-    seen = set()
     pages = []
     negatives = []
     signals = []
-    while queue and len(pages) < max_pages:
-        current = queue.pop(0)
-        current = urllib.parse.urldefrag(current).url
-        if current in seen or normalize_domain(current) != expected_domain:
-            continue
-        seen.add(current)
-        html = fetch(current)
-        if not isinstance(html, str) or len(html) > 500_000:
-            raise ValueError('页面内容无效或超过大小上限')
+    for discovered in discover_pages(root, fetch, max_pages=max_pages):
+        current, html = discovered['url'], discovered['html']
         parsed = PageContent()
         parsed.feed(html)
         excerpt = re.sub(r'\s+', ' ', ' '.join(parsed.text)).strip()[:500]
@@ -102,12 +91,6 @@ def research_website(db, company_id, *, fetcher=None, max_pages=6):
             if category == 'hiring':
                 signals.append({'type': 'hiring_page', 'source_url': current,
                                 'interpretation': '招聘页面是研究线索，不证明采购意向'})
-        if len(pages) == 1:
-            for href in parsed.links[:100]:
-                target = urllib.parse.urldefrag(urllib.parse.urljoin(current, href)).url
-                if urllib.parse.urlsplit(target).scheme in ('http', 'https'):
-                    if normalize_domain(target) == expected_domain and _category(target) != 'other':
-                        queue.append(target)
     assessment = core.assess(db, company_id)
     return {'company_id': company_id, 'pages': pages,
             'qualification': assessment,
