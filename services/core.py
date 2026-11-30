@@ -308,6 +308,7 @@ def qualify(db, company_id, reviewer, decision):
 
 
 def contact(db, company_id, data):
+    from services.contact_roles import classify_contact_role
     row(db, 'SELECT id FROM companies WHERE id=?', (company_id,))
     source = url(data.get('source_url'))
     title = require(data.get('job_title'), 'job_title')
@@ -316,7 +317,9 @@ def contact(db, company_id, data):
         fail('邮箱格式无效')
     with db:
         identifier = db.execute('INSERT INTO contacts(company_id,name,job_title,email,source_url) VALUES(?,?,?,?,?)', (company_id, data.get('name'), title, email, source)).lastrowid
-    return {'contact_id': identifier, 'verification': 'unverified', 'note': '岗位不等于采购决策权限；发送前需人工核验地址及合规性'}
+    return {'contact_id': identifier, 'verification': 'unverified',
+            **classify_contact_role(title),
+            'note': '岗位不等于采购决策权限；发送前需人工核验地址及合规性'}
 
 
 def verify_contact(db, identifier, reviewer):
@@ -405,9 +408,12 @@ def enrichment(db, company_id, provider, operation, cost, budget, approved):
 
 
 def report(db, company_id):
+    from services.contact_roles import classify_contact_role
     c = row(db, 'SELECT * FROM companies WHERE id=?', (company_id,))
     ev = list_evidence(db, company_id)
-    people = [dict(x) for x in db.execute('SELECT * FROM contacts WHERE company_id=?', (company_id,))]
+    people = [{**dict(x), **classify_contact_role(x['job_title'])}
+              for x in db.execute('SELECT * FROM contacts WHERE company_id=? ORDER BY id',
+                                  (company_id,))]
     for person in people:
         person['email'] = person['email'] if person['verification'] == 'verified' else None
     return {'company': dict(c), 'evidence': ev, 'contacts': people, 'qualification': [dict(x) for x in db.execute('SELECT * FROM qualification_records WHERE company_id=?', (company_id,))], 'next_step': '可准备人工审查的触达草稿' if c['status'] == 'qualified' else '核实官网与业务证据，完成资格审批'}
