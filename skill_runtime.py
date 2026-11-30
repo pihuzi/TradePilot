@@ -19,6 +19,7 @@ CLI_SKILLS = {
     'send': '04-outreach-followup',
     'feedback': '05-acquisition-intelligence', 'enrich-authorize': '05-acquisition-intelligence',
     'stats': '05-acquisition-intelligence',
+    'task-cost': '05-acquisition-intelligence',
 }
 
 STAGE_SKILLS = {

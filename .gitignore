@@ -14,5 +14,6 @@ __pycache__/
 *.db.pre-workflow-events-v10.bak
 *.db.pre-approval-records-v11.bak
 *.db.pre-task-errors-v12.bak
+*.db.pre-call-usage-v13.bak
 outputs/
 .env

@@ -30,10 +30,12 @@ from migrations.skill_runs_v9 import migrate as migrate_skill_runs
 from migrations.workflow_events_v10 import migrate as migrate_workflow_events
 from migrations.approval_records_v11 import migrate as migrate_approvals
 from migrations.task_errors_v12 import migrate as migrate_task_errors
+from migrations.call_usage_v13 import migrate as migrate_call_usage
 from task_runtime import begin_task, finish_task
 from skill_runtime import CLI_SKILLS, begin_skill, finish_skill
 from workflow_events import record_transition
 from approval_service import record_approval
+from call_costs import record_usage, task_cost
 from company_identity import normalize_country, normalize_domain, normalize_name
 from evidence_identity import content_hash, source_url_key
 from evidence_service import evidence_record, validate_category, validate_criteria, validate_published_at
@@ -185,6 +187,12 @@ def connect(path):
             with sqlite3.connect(backup_path) as backup:
                 db.backup(backup)
     migrate_task_errors(db)
+    if had_companies and db.execute('PRAGMA user_version').fetchone()[0] < 13:
+        backup_path = path + '.pre-call-usage-v13.bak'
+        if not os.path.exists(backup_path):
+            with sqlite3.connect(backup_path) as backup:
+                db.backup(backup)
+    migrate_call_usage(db)
     return db
 
 
@@ -389,6 +397,7 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
 def fetch_company(db, company_id):
     company = row(db, 'SELECT * FROM companies WHERE id=?', (company_id,))
     request = urllib.request.Request(public_url(company['website']), headers={'User-Agent': 'TradePilot/1.0 (+evidence research)'})
+    record_usage(db, provider='website_http', amount=None)
     with urllib.request.build_opener(NoRedirect).open(request, timeout=12) as response:
         final_url = response.geturl()
         public_url(final_url)
@@ -417,6 +426,7 @@ def search_candidates(db, icp_id, limit):
     data = json.loads(icp['data'])
     terms = f'"{data["industries"][0]}" "{data["countries"][0]}" manufacturer company -dictionary -translation'
     endpoint = 'https://www.bing.com/search?format=rss&q=' + urllib.parse.quote(terms)
+    record_usage(db, provider='bing_rss', amount=None)
     with urllib.request.build_opener(NoRedirect).open(urllib.request.Request(endpoint, headers={'User-Agent': 'TradePilot/1.0'}), timeout=15) as response:
         raw = response.read(500_000)
     root = ET.fromstring(raw)
@@ -543,6 +553,7 @@ def send(db, identifier, daily_limit):
     with smtplib.SMTP_SSL(host, port, context=ssl.create_default_context(), timeout=20) as smtp:
         if os.environ.get('SMTP_USER'):
             smtp.login(os.environ['SMTP_USER'], require(os.environ.get('SMTP_PASSWORD'), 'SMTP_PASSWORD'))
+        record_usage(db, provider='smtp', amount=None)
         smtp.send_message(msg)
     with db:
         db.execute("UPDATE outreach_drafts SET status='sent' WHERE id=?", (identifier,))
@@ -633,6 +644,7 @@ def main():
     p = sub.add_parser('enrich-authorize'); p.add_argument('company_id', type=int); p.add_argument('provider'); p.add_argument('operation'); p.add_argument('--cost', type=float, required=True); p.add_argument('--budget', type=float, required=True); p.add_argument('--reviewer', required=True)
     p = sub.add_parser('report'); p.add_argument('company_id', type=int)
     sub.add_parser('stats')
+    p = sub.add_parser('task-cost'); p.add_argument('task_id')
     args = parser.parse_args()
     task_id = None
     skill_run_id = None
@@ -679,6 +691,7 @@ def main():
             elif cmd == 'feedback': result = feedback(db, args.company_id, args.event, args.note)
             elif cmd == 'enrich-authorize': result = enrichment(db, args.company_id, args.provider, args.operation, args.cost, args.budget, args.reviewer)
             elif cmd == 'report': result = report(db, args.company_id)
+            elif cmd == 'task-cost': result = task_cost(db, args.task_id)
             else: result = stats(db)
             finish_skill(db, skill_run_id, 'completed', result)
             finish_task(db, task_id, 'completed')

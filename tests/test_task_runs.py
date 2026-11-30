@@ -46,7 +46,7 @@ class TaskRuns(unittest.TestCase):
             self.assertTrue(task[0])
             self.assertEqual(task[1:3], ('cli.icp-create', 'completed'))
             self.assertTrue(task[3] and task[4])
-            self.assertEqual(db.execute('PRAGMA user_version').fetchone()[0], 12)
+            self.assertEqual(db.execute('PRAGMA user_version').fetchone()[0], 13)
 
     def test_wizard_resume_has_new_task_for_same_business_run(self):
         with tp.connect(self.path) as db:
