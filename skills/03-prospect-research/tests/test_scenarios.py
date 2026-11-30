@@ -2,6 +2,29 @@ from tests.skill_scenario_fixture import SkillScenario
 
 
 class ResearchScenarios(SkillScenario):
+    def test_research_crawls_multiple_pages_with_unverified_evidence(self):
+        from providers.research import research_website
+        company_id = self.company()
+        pages = {
+            'https://example.org': '<a href="/products">Products</a><a href="/applications">Applications</a><a href="https://other.org">Other</a>',
+            'https://example.org/products': '<h1>Products</h1><p>We make PU conveyor belts.</p>',
+            'https://example.org/applications': '<h1>Applications</h1><p>Used in industrial conveying.</p>'}
+        result = research_website(self.db, company_id, fetcher=lambda url: pages[url])
+        self.assertEqual(len(result['pages']), 3)
+        self.assertEqual({page['category'] for page in result['pages']}, {'other', 'product', 'industry'})
+        self.assertEqual(result['qualification']['decision'], 'researching')
+        self.assertEqual(self.db.execute("SELECT count(*) FROM evidence_records WHERE verification='unverified' AND source_type='official_website'").fetchone()[0], 2)
+
+    def test_explicit_negative_statement_is_preserved_as_contradiction(self):
+        from providers.research import research_website
+        company_id = self.company()
+        pages = {'https://example.org': '<a href="/products">Products</a>',
+                 'https://example.org/products': '<p>We do not manufacture PU conveyor belts.</p>'}
+        result = research_website(self.db, company_id, fetcher=lambda url: pages[url])
+        self.assertTrue(result['negative_evidence'])
+        record = self.db.execute("SELECT status,verification FROM evidence_records WHERE status='contradicted'").fetchone()
+        self.assertEqual(tuple(record), ('contradicted', 'unverified'))
+
     def test_normal_records_unverified_evidence(self):
         company_id = self.company()
         result = self.invoke('03-prospect-research', 'evidence-add', company_id=company_id,

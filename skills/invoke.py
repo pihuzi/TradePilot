@@ -54,6 +54,9 @@ def _execute(db, operation: str, data: dict):
         return core.search_candidates(db, data['icp_id'], data.get('limit', 10))
     if operation == 'fetch':
         return core.fetch_company(db, data['company_id'])
+    if operation == 'research-site':
+        from providers.research import research_website
+        return research_website(db, data['company_id'], max_pages=data.get('max_pages', 6))
     if operation == 'evidence-add':
         core.row(db, 'SELECT id FROM companies WHERE id=?', (data['company_id'],))
         return core.add_evidence(db, data['company_id'], data['evidence'])
