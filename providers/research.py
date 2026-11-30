@@ -10,6 +10,7 @@ from providers.page_discovery import discover_pages
 from providers.page_classifier import classify_page
 from services import core
 from services.company_profile import extract_company_profile
+from services.profile_evidence import record_profile_evidence
 
 class PageContent(HTMLParser):
     def __init__(self):
@@ -80,9 +81,11 @@ def research_website(db, company_id, *, fetcher=None, max_pages=6):
             if category == 'hiring':
                 signals.append({'type': 'hiring_page', 'source_url': current,
                                 'interpretation': '招聘页面是研究线索，不证明采购意向'})
+    profile = extract_company_profile(raw_pages, country=company['country'])
+    evidence_links = record_profile_evidence(db, company_id, profile)
     assessment = core.assess(db, company_id)
     return {'company_id': company_id, 'pages': pages,
-            'profile': extract_company_profile(raw_pages, country=company['country']),
+            'profile': profile, 'evidence_links': evidence_links,
             'qualification': assessment,
             'negative_evidence': negatives, 'signals': signals,
             'unknowns': ['页面文本尚未人工核验；未发现的信息保持未知'],
