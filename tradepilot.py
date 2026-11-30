@@ -18,19 +18,7 @@ import xml.etree.ElementTree as ET
 from datetime import datetime, timezone
 from email.message import EmailMessage
 from html.parser import HTMLParser
-from migrations.company_master_v1 import is_legacy, migrate
-from migrations.company_icp_v2 import migrate as migrate_company_icp
-from migrations.prospect_candidates_v3 import migrate as migrate_candidates
-from migrations.evidence_category_v4 import migrate as migrate_evidence_category
-from migrations.evidence_criteria_v5 import migrate as migrate_evidence_criteria
-from migrations.evidence_dedupe_v6 import migrate as migrate_evidence_dedupe
-from migrations.evidence_status_v7 import migrate as migrate_evidence_status
-from migrations.task_runs_v8 import migrate as migrate_task_runs
-from migrations.skill_runs_v9 import migrate as migrate_skill_runs
-from migrations.workflow_events_v10 import migrate as migrate_workflow_events
-from migrations.approval_records_v11 import migrate as migrate_approvals
-from migrations.task_errors_v12 import migrate as migrate_task_errors
-from migrations.call_usage_v13 import migrate as migrate_call_usage
+from database import backup_before_bootstrap, check_compatibility, upgrade
 from task_runtime import begin_task, finish_task
 from skill_runtime import CLI_SKILLS, begin_skill, finish_skill
 from workflow_events import record_transition
@@ -111,89 +99,18 @@ CREATE TABLE IF NOT EXISTS system_feedback(id INTEGER PRIMARY KEY, company_id IN
 
 def connect(path):
     db = sqlite3.connect(path)
-    db.row_factory = sqlite3.Row
-    db.execute('PRAGMA foreign_keys=ON')
-    had_companies = bool(db.execute('PRAGMA table_info(companies)').fetchall())
-    if had_companies and is_legacy(db):
-        backup_path = path + '.pre-company-master-v1.bak'
-        if not os.path.exists(backup_path):
-            with sqlite3.connect(backup_path) as backup:
-                db.backup(backup)
-    db.executescript(SCHEMA)
-    migrate(db)
-    if had_companies and db.execute('PRAGMA user_version').fetchone()[0] < 2:
-        backup_path = path + '.pre-company-icp-v2.bak'
-        if not os.path.exists(backup_path):
-            with sqlite3.connect(backup_path) as backup:
-                db.backup(backup)
-    migrate_company_icp(db)
-    if had_companies and db.execute('PRAGMA user_version').fetchone()[0] < 3:
-        backup_path = path + '.pre-candidates-v3.bak'
-        if not os.path.exists(backup_path):
-            with sqlite3.connect(backup_path) as backup:
-                db.backup(backup)
-    migrate_candidates(db)
-    if had_companies and db.execute('PRAGMA user_version').fetchone()[0] < 4:
-        backup_path = path + '.pre-evidence-category-v4.bak'
-        if not os.path.exists(backup_path):
-            with sqlite3.connect(backup_path) as backup:
-                db.backup(backup)
-    migrate_evidence_category(db)
-    if had_companies and db.execute('PRAGMA user_version').fetchone()[0] < 5:
-        backup_path = path + '.pre-evidence-criteria-v5.bak'
-        if not os.path.exists(backup_path):
-            with sqlite3.connect(backup_path) as backup:
-                db.backup(backup)
-    migrate_evidence_criteria(db)
-    if had_companies and db.execute('PRAGMA user_version').fetchone()[0] < 6:
-        backup_path = path + '.pre-evidence-dedupe-v6.bak'
-        if not os.path.exists(backup_path):
-            with sqlite3.connect(backup_path) as backup:
-                db.backup(backup)
-    migrate_evidence_dedupe(db)
-    if had_companies and db.execute('PRAGMA user_version').fetchone()[0] < 7:
-        backup_path = path + '.pre-evidence-status-v7.bak'
-        if not os.path.exists(backup_path):
-            with sqlite3.connect(backup_path) as backup:
-                db.backup(backup)
-    migrate_evidence_status(db)
-    if had_companies and db.execute('PRAGMA user_version').fetchone()[0] < 8:
-        backup_path = path + '.pre-task-runs-v8.bak'
-        if not os.path.exists(backup_path):
-            with sqlite3.connect(backup_path) as backup:
-                db.backup(backup)
-    migrate_task_runs(db)
-    if had_companies and db.execute('PRAGMA user_version').fetchone()[0] < 9:
-        backup_path = path + '.pre-skill-runs-v9.bak'
-        if not os.path.exists(backup_path):
-            with sqlite3.connect(backup_path) as backup:
-                db.backup(backup)
-    migrate_skill_runs(db)
-    if had_companies and db.execute('PRAGMA user_version').fetchone()[0] < 10:
-        backup_path = path + '.pre-workflow-events-v10.bak'
-        if not os.path.exists(backup_path):
-            with sqlite3.connect(backup_path) as backup:
-                db.backup(backup)
-    migrate_workflow_events(db)
-    if had_companies and db.execute('PRAGMA user_version').fetchone()[0] < 11:
-        backup_path = path + '.pre-approval-records-v11.bak'
-        if not os.path.exists(backup_path):
-            with sqlite3.connect(backup_path) as backup:
-                db.backup(backup)
-    migrate_approvals(db)
-    if had_companies and db.execute('PRAGMA user_version').fetchone()[0] < 12:
-        backup_path = path + '.pre-task-errors-v12.bak'
-        if not os.path.exists(backup_path):
-            with sqlite3.connect(backup_path) as backup:
-                db.backup(backup)
-    migrate_task_errors(db)
-    if had_companies and db.execute('PRAGMA user_version').fetchone()[0] < 13:
-        backup_path = path + '.pre-call-usage-v13.bak'
-        if not os.path.exists(backup_path):
-            with sqlite3.connect(backup_path) as backup:
-                db.backup(backup)
-    migrate_call_usage(db)
-    return db
+    try:
+        db.row_factory = sqlite3.Row
+        db.execute('PRAGMA foreign_keys=ON')
+        check_compatibility(db)
+        had_companies = bool(db.execute('PRAGMA table_info(companies)').fetchall())
+        backup_before_bootstrap(db, path, existing=had_companies)
+        db.executescript(SCHEMA)
+        upgrade(db, path, existing=had_companies)
+        return db
+    except Exception:
+        db.close()
+        raise
 
 
 def row(db, sql, args=()):
