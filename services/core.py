@@ -1,7 +1,6 @@
 """TradePilot business services used by CLI and chat workflows."""
 from contextlib import nullcontext
 import json
-import os
 import re
 import xml.etree.ElementTree as ET
 from datetime import datetime, timezone
@@ -14,6 +13,7 @@ from approval_service import record_approval
 from call_costs import record_usage
 from providers.web import PageText, NoRedirect, fetch_html, search_rss
 from providers.email import submit_smtp
+from config.settings import load_settings
 
 
 def row(db, sql, args=()):
@@ -321,7 +321,7 @@ def send(db, identifier, daily_limit):
     count = db.execute("SELECT COUNT(*) FROM email_activities WHERE status='sent' AND created_at>=?", (datetime.now(timezone.utc).date().isoformat(),)).fetchone()[0]
     if count >= daily_limit:
         fail('已达到每日发送上限')
-    if os.environ.get('TRADEPILOT_STOP') == '1':
+    if load_settings().stop:
         fail('全局停止开关已启用')
     submit_smtp(db, item)
     with db:
@@ -351,6 +351,9 @@ def enrichment(db, company_id, provider, operation, cost, budget, approved):
         fail('付费查询仅允许高匹配且已审核客户')
     if operation not in ('company', 'contact', 'email_verify') or cost < 0 or budget < 0:
         fail('无效查询类型或成本')
+    max_budget = load_settings().max_provider_budget
+    if max_budget is not None and cost > max_budget:
+        fail('费用超出配置的 Provider 预算')
     if cost > budget or not require(approved, 'reviewer'):
         fail('费用超出预算或未获得人工审批')
     # No provider credentials or API adapter configured: record authorization, not a fictitious successful lookup.

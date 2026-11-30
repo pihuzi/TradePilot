@@ -10,6 +10,7 @@ import tradepilot as tp
 import wizard
 from task_runtime import begin_task, finish_task
 from skill_runtime import STAGE_SKILLS, begin_skill, finish_skill
+from config.settings import load_settings
 
 QUESTIONS = {
     'supplier': '你公司的名称是什么？',
@@ -275,8 +276,13 @@ def step(db, conversation, payload, output='outputs'):
 
 
 def main():
+    try:
+        default_db = load_settings().db_path
+    except ValueError as exc:
+        print(json.dumps({'error': str(exc)}, ensure_ascii=False))
+        return 1
     parser = argparse.ArgumentParser(description='Studio 聊天适配器；输入输出 JSON，用户无需运行此脚本')
-    parser.add_argument('--db', default='tradepilot.db')
+    parser.add_argument('--db', default=default_db)
     parser.add_argument('--conversation', required=True)
     parser.add_argument('--output', default='outputs')
     parser.add_argument('--json', help='JSON 对象字符串，勿放个人资料于命令历史；推荐 --input')

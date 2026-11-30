@@ -10,6 +10,7 @@ from services.core import *
 from task_runtime import begin_task, finish_task
 from skill_runtime import CLI_SKILLS, begin_skill, finish_skill
 from call_costs import task_cost
+from config.settings import load_settings
 
 
 def load(path):
@@ -22,8 +23,13 @@ def dump(value):
 
 
 def main():
+    try:
+        default_db = load_settings().db_path
+    except ValueError as exc:
+        print(f'错误: {exc}', file=sys.stderr)
+        sys.exit(1)
     parser = argparse.ArgumentParser(description='TradePilot 证据驱动海外 B2B 客户开发（无独立 Web UI）')
-    parser.add_argument('--db', default='tradepilot.db', help='SQLite 路径')
+    parser.add_argument('--db', default=default_db, help='SQLite 路径')
     parser.add_argument('--retry-of', help='将本次执行关联到同类型失败任务的 task_id')
     sub = parser.add_subparsers(dest='command', required=True)
     p = sub.add_parser('开始开发客户', aliases=['start'], help='启动/恢复交互式引导')

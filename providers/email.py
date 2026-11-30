@@ -1,25 +1,25 @@
 """SMTP transport; authorization and state checks stay in the service."""
-import os
 import smtplib
 import ssl
 from email.message import EmailMessage
 
 from call_costs import record_usage
 from domain.common import require
+from config.settings import load_settings
 
 
 def submit_smtp(db, item):
-    for key in ('SMTP_HOST', 'SMTP_FROM'):
-        require(os.environ.get(key), key)
+    settings = load_settings()
+    require(settings.smtp_host, 'SMTP_HOST')
+    require(settings.smtp_from, 'SMTP_FROM')
     msg = EmailMessage()
-    msg['From'] = os.environ['SMTP_FROM']
+    msg['From'] = settings.smtp_from
     msg['To'] = item['email']
     msg['Subject'] = item['subject']
     msg.set_content(item['body'])
-    host = os.environ['SMTP_HOST']
-    port = int(os.environ.get('SMTP_PORT', '465'))
-    with smtplib.SMTP_SSL(host, port, context=ssl.create_default_context(), timeout=20) as smtp:
-        if os.environ.get('SMTP_USER'):
-            smtp.login(os.environ['SMTP_USER'], require(os.environ.get('SMTP_PASSWORD'), 'SMTP_PASSWORD'))
+    with smtplib.SMTP_SSL(settings.smtp_host, settings.smtp_port,
+                          context=ssl.create_default_context(), timeout=20) as smtp:
+        if settings.smtp_user:
+            smtp.login(settings.smtp_user, require(settings.smtp_password, 'SMTP_PASSWORD'))
         record_usage(db, provider='smtp', amount=None)
         smtp.send_message(msg)
