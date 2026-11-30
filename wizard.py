@@ -6,6 +6,7 @@ from pathlib import Path
 
 import tradepilot as tp
 from task_runtime import begin_task, finish_task
+from skill_runtime import STAGE_SKILLS, begin_skill, finish_skill
 
 STAGES = ('profile', 'approval', 'discovery', 'research', 'outreach', 'export', 'done')
 LABELS = ('产品与目标市场', '确认 ICP', '发现候选企业', '逐家研究与资格审核', '触达草稿（可选）', '交付报告', '已完成')
@@ -277,7 +278,7 @@ def export(db, run, folder, *, persist=True):
     return target
 
 
-def _run(db, *, new=False, run_id=None, output='outputs'):
+def _run(db, *, new=False, run_id=None, output='outputs', task_id=None):
     if new and run_id is not None:
         raise ValueError('不能同时指定新建和已有轮次')
     session = create(db) if new else resume(db, run_id)
@@ -289,20 +290,32 @@ def _run(db, *, new=False, run_id=None, output='outputs'):
     while session['stage'] != 'done':
         stage = session['stage']
         print(f'\n[{STAGES.index(stage)+1}/6] {LABELS[STAGES.index(stage)]}')
+        skill_run_id = begin_skill(db, task_id, STAGE_SKILLS[stage],
+                                   {'run_id': session['id'], 'stage': stage})
+        stop = False
+        status = 'completed'
         try:
             if stage == 'profile': profile(db, session)
             elif stage == 'approval':
-                if not approval(db, session): break
+                if not approval(db, session): stop = True
             elif stage == 'discovery':
-                if not discovery(db, session): break
+                if not discovery(db, session): stop = True
             elif stage == 'research': research(db, session)
             elif stage == 'outreach': outreach(db, session)
             elif stage == 'export': print(f'已生成交付文件：{export(db, session, output)}')
         except (ValueError, OSError, json.JSONDecodeError) as exc:
+            status = 'failed'
             print(f'输入或操作出错：{exc}。进度保留在当前阶段，修正后重新运行。')
-            break
+            stop = True
         except (KeyboardInterrupt, EOFError):
             print('\n已暂停，重新运行即可恢复。')
+            stop = True
+        except Exception:
+            db.rollback()
+            finish_skill(db, skill_run_id, 'failed')
+            raise
+        finish_skill(db, skill_run_id, status, {'stage': session['stage'], 'paused': stop})
+        if stop:
             break
     if session['stage'] == 'done':
         print(f'流程完成。报告目录：{session["state"]["output_dir"]}；邮件未由向导发送。')
@@ -312,7 +325,7 @@ def _run(db, *, new=False, run_id=None, output='outputs'):
 def run(db, *, new=False, run_id=None, output='outputs'):
     task_id = begin_task(db, 'wizard.run')
     try:
-        session = _run(db, new=new, run_id=run_id, output=output)
+        session = _run(db, new=new, run_id=run_id, output=output, task_id=task_id)
     except Exception:
         db.rollback()
         finish_task(db, task_id, 'failed')

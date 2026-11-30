@@ -10,5 +10,6 @@ __pycache__/
 *.db.pre-evidence-dedupe-v6.bak
 *.db.pre-evidence-status-v7.bak
 *.db.pre-task-runs-v8.bak
+*.db.pre-skill-runs-v9.bak
 outputs/
 .env

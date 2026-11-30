@@ -26,7 +26,9 @@ from migrations.evidence_criteria_v5 import migrate as migrate_evidence_criteria
 from migrations.evidence_dedupe_v6 import migrate as migrate_evidence_dedupe
 from migrations.evidence_status_v7 import migrate as migrate_evidence_status
 from migrations.task_runs_v8 import migrate as migrate_task_runs
+from migrations.skill_runs_v9 import migrate as migrate_skill_runs
 from task_runtime import begin_task, finish_task
+from skill_runtime import CLI_SKILLS, begin_skill, finish_skill
 from company_identity import normalize_country, normalize_domain, normalize_name
 from evidence_identity import content_hash, source_url_key
 from evidence_service import evidence_record, validate_category, validate_criteria, validate_published_at
@@ -154,6 +156,12 @@ def connect(path):
             with sqlite3.connect(backup_path) as backup:
                 db.backup(backup)
     migrate_task_runs(db)
+    if had_companies and db.execute('PRAGMA user_version').fetchone()[0] < 9:
+        backup_path = path + '.pre-skill-runs-v9.bak'
+        if not os.path.exists(backup_path):
+            with sqlite3.connect(backup_path) as backup:
+                db.backup(backup)
+    migrate_skill_runs(db)
     return db
 
 
@@ -589,6 +597,7 @@ def main():
     sub.add_parser('stats')
     args = parser.parse_args()
     task_id = None
+    skill_run_id = None
     try:
         with connect(args.db) as db:
             cmd = args.command
@@ -597,6 +606,8 @@ def main():
                 run(db, new=args.new, run_id=args.run_id, output=args.output)
                 return
             task_id = begin_task(db, f'cli.{cmd}')
+            skill_run_id = begin_skill(db, task_id, CLI_SKILLS[cmd],
+                                       {key: value for key, value in vars(args).items() if key != 'db'})
             if cmd == 'icp-create': result = icp_create(db, load(args.file))
             elif cmd == 'icp-approve': result = approve_icp(db, args.id, args.reviewer)
             elif cmd == 'discover': result = discover(db, args.icp_id, load(args.file))
@@ -627,9 +638,12 @@ def main():
             elif cmd == 'enrich-authorize': result = enrichment(db, args.company_id, args.provider, args.operation, args.cost, args.budget, args.reviewer)
             elif cmd == 'report': result = report(db, args.company_id)
             else: result = stats(db)
+            finish_skill(db, skill_run_id, 'completed', result)
             finish_task(db, task_id, 'completed')
             dump(result)
     except (ValueError, KeyError, OSError, sqlite3.Error, ET.ParseError) as exc:
+        if skill_run_id is not None:
+            finish_skill(db, skill_run_id, 'failed', {'error': str(exc)})
         if task_id is not None:
             finish_task(db, task_id, 'failed')
         print(f'错误: {exc}', file=sys.stderr)

@@ -9,6 +9,7 @@ from pathlib import Path
 import tradepilot as tp
 import wizard
 from task_runtime import begin_task, finish_task
+from skill_runtime import STAGE_SKILLS, begin_skill, finish_skill
 
 QUESTIONS = {
     'supplier': '你公司的名称是什么？',
@@ -251,12 +252,23 @@ def _step(db, conversation, payload, output='outputs'):
 
 def step(db, conversation, payload, output='outputs'):
     task_id = begin_task(db, 'chat.step')
+    previous = get(db, conversation) if isinstance(conversation, str) and conversation.strip() else None
+    stage = 'supplier' if isinstance(payload, dict) and payload.get('action') == 'start' else (
+        previous['stage'] if previous else 'supplier')
+    skill_run_id = None
+    if isinstance(payload, dict) and payload.get('action', 'status') != 'status' and stage in STAGE_SKILLS:
+        skill_run_id = begin_skill(db, task_id, STAGE_SKILLS[stage],
+                                   {'stage': stage, 'payload': payload, 'run_id': previous['id'] if previous else None})
     try:
         result = _step(db, conversation, payload, output)
     except Exception:
         db.rollback()
+        if skill_run_id is not None:
+            finish_skill(db, skill_run_id, 'failed')
         finish_task(db, task_id, 'failed')
         raise
+    if skill_run_id is not None:
+        finish_skill(db, skill_run_id, 'completed', result)
     finish_task(db, task_id, 'completed')
     result['task_id'] = task_id
     return result

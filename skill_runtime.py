@@ -1,0 +1,60 @@
+"""Persist a Skill invocation's input, output and final status."""
+import json
+from uuid import uuid4
+
+from task_runtime import now
+
+
+CLI_SKILLS = {
+    'icp-create': '01-market-icp', 'icp-approve': '01-market-icp',
+    'discover': '02-prospect-discovery', 'candidate-add': '02-prospect-discovery',
+    'candidate-list': '02-prospect-discovery', 'candidate-promote': '02-prospect-discovery',
+    'search': '02-prospect-discovery',
+    'fetch': '03-prospect-research', 'evidence-add': '03-prospect-research',
+    'evidence-list': '03-prospect-research', 'evidence-verify': '03-prospect-research',
+    'assess': '03-prospect-research', 'qualify': '03-prospect-research',
+    'report': '03-prospect-research',
+    'contact-add': '04-outreach-followup', 'contact-verify': '04-outreach-followup',
+    'draft': '04-outreach-followup', 'draft-approve': '04-outreach-followup',
+    'send': '04-outreach-followup',
+    'feedback': '05-acquisition-intelligence', 'enrich-authorize': '05-acquisition-intelligence',
+    'stats': '05-acquisition-intelligence',
+}
+
+STAGE_SKILLS = {
+    'supplier': '01-market-icp', 'product': '01-market-icp',
+    'application': '01-market-icp', 'countries': '01-market-icp',
+    'industries': '01-market-icp', 'roles': '01-market-icp',
+    'icp_approval': '01-market-icp', 'profile': '01-market-icp',
+    'approval': '01-market-icp',
+    'candidate_choice': '02-prospect-discovery',
+    'candidate_import': '02-prospect-discovery', 'discovery': '02-prospect-discovery',
+    'evidence_choice': '03-prospect-research',
+    'evidence_review': '03-prospect-research',
+    'qualification_review': '03-prospect-research',
+    'next_company': '03-prospect-research', 'research': '03-prospect-research',
+    'draft_choice': '04-outreach-followup', 'draft_input': '04-outreach-followup',
+    'outreach': '04-outreach-followup',
+    'export': '05-acquisition-intelligence',
+}
+
+
+def begin_skill(db, task_id, skill_name, skill_input):
+    skill_run_id = str(uuid4())
+    with db:
+        db.execute('''INSERT INTO skill_runs(
+            skill_run_id,task_id,skill_name,input_json,status,created_at)
+            VALUES(?,?,?,?,'running',?)''',
+            (skill_run_id, task_id, skill_name,
+             json.dumps(skill_input, ensure_ascii=False, default=str), now()))
+    return skill_run_id
+
+
+def finish_skill(db, skill_run_id, status, output=None):
+    if status not in ('completed', 'failed'):
+        raise ValueError('无效 Skill 状态')
+    with db:
+        db.execute('''UPDATE skill_runs SET status=?,output_json=?,finished_at=?
+            WHERE skill_run_id=? AND status='running' ''',
+            (status, json.dumps(output, ensure_ascii=False, default=str)
+             if output is not None else None, now(), skill_run_id))
