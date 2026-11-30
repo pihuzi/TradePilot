@@ -256,7 +256,7 @@ def search_candidates(db, icp_id, limit):
     return {'query': terms, 'warning': '搜索结果仅存为未核实候选，不进入企业库。请核实公司身份、官网与来源后再晋升。', 'search_hits': candidates}
 
 
-def assess(db, company_id):
+def assess(db, company_id, rules_path=None):
     from services.scoring import calculate_scores
     company = row(db, 'SELECT * FROM companies WHERE id=?', (company_id,))
     icp = json.loads(row(db, 'SELECT data FROM icp_profiles WHERE id=?', (company['icp_id'],))['data'])
@@ -274,7 +274,7 @@ def assess(db, company_id):
         record_transition(db, 'company', company_id, company['status'], decision)
         db.execute('INSERT INTO qualification_records(company_id,score,rationale,decision,created_at) VALUES(?,?,?,?,?)', (company_id, score, rationale, decision, now()))
     return {'company_id': company_id, 'icp_id': company['icp_id'], 'score': score,
-            **calculate_scores(db, company_id), 'decision': decision,
+            **calculate_scores(db, company_id, rules_path), 'decision': decision,
             'rationale': rationale, 'evidence_ids': [e['id'] for e in verified],
             'next_step': '人工审核资格' if decision == 'pending_review' else '补充并核验非发现来源证据'}
 

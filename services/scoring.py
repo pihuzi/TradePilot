@@ -1,6 +1,7 @@
 """Separate explicit ICP fit from strength of supporting evidence."""
 
 import json
+from pathlib import Path
 from urllib.parse import urlsplit
 
 from services.core import row
@@ -13,9 +14,32 @@ DEFAULT_WEIGHTS = {
     'demand_signal': 15,
     'procurement_role': 10,
 }
+DEFAULT_RULES_PATH = Path(__file__).resolve().parents[1] / 'config' / 'scoring_rules.json'
 
 
-def calculate_scores(db, company_id: int) -> dict:
+def load_rules(path=None):
+    with open(path or DEFAULT_RULES_PATH, encoding='utf-8') as source:
+        rules = json.load(source)
+    weights = rules.get('weights')
+    if not isinstance(rules.get('version'), str) or not rules['version'].strip():
+        raise ValueError('评分规则 version 必须是非空字符串')
+    if not isinstance(weights, dict) or set(weights) != set(DEFAULT_WEIGHTS) or any(
+            type(weight) is not int or weight < 0 for weight in weights.values()) or not sum(weights.values()):
+        raise ValueError('评分规则 weights 必须覆盖所有维度且总和大于零')
+    for key in ('min_match_score', 'min_evidence_confidence'):
+        value = rules.get(key)
+        if type(value) is not int or not 0 <= value <= 100:
+            raise ValueError(f'评分规则 {key} 必须在 0 到 100 之间')
+    required = rules.get('required_dimensions')
+    if not isinstance(required, list) or any(
+            not isinstance(key, str) or key not in weights for key in required) or len(required) != len(set(required)):
+        raise ValueError('评分规则 required_dimensions 无效')
+    return rules
+
+
+def calculate_scores(db, company_id: int, rules_path=None) -> dict:
+    rules = load_rules(rules_path)
+    weights = rules['weights']
     company = row(db, 'SELECT icp_id FROM companies WHERE id=?', (company_id,))
     icp = json.loads(row(db, 'SELECT data FROM icp_profiles WHERE id=?',
                          (company['icp_id'],))['data'])
@@ -42,12 +66,17 @@ def calculate_scores(db, company_id: int) -> dict:
                           in ('procurement', 'equipment', 'hiring')],
         'procurement_role': match('roles', icp.get('roles', [])),
     }
-    fit = round(100 * sum(weight for key, weight in DEFAULT_WEIGHTS.items()
-                          if dimensions[key]) / sum(DEFAULT_WEIGHTS.values()))
+    fit = round(100 * sum(weight for key, weight in weights.items()
+                          if dimensions[key]) / sum(weights.values()))
     hosts = {urlsplit(item['source_url']).hostname for item in verified}
     confidence = min(100, len(hosts) * 50)
     return {'icp_match_score': fit, 'evidence_confidence': confidence,
             'dimensions': {key: {'weight': weight,
                 'status': 'supported' if dimensions[key] else 'unknown',
                 'evidence_ids': dimensions[key]}
-                for key, weight in DEFAULT_WEIGHTS.items()}}
+                for key, weight in weights.items()},
+            'rule_evaluation': {'version': rules['version'],
+                'match_threshold_met': fit >= rules['min_match_score'],
+                'confidence_threshold_met': confidence >= rules['min_evidence_confidence'],
+                'required_unknown': [key for key in rules['required_dimensions']
+                                     if not dimensions[key]]}}

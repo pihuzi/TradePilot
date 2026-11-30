@@ -1,0 +1,13 @@
+{
+  "version": "s3-default-1",
+  "weights": {
+    "product_business_match": 25,
+    "company_type_match": 20,
+    "application_match": 20,
+    "demand_signal": 15,
+    "procurement_role": 10
+  },
+  "min_match_score": 60,
+  "min_evidence_confidence": 50,
+  "required_dimensions": []
+}

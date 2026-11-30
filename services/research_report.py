@@ -9,7 +9,7 @@ from services.scoring import calculate_scores
 PROFILE_FIELDS = ('products', 'services', 'processes', 'equipment', 'industries')
 
 
-def research_report(db, company_id: int) -> dict:
+def research_report(db, company_id: int, rules_path=None) -> dict:
     company = row(db, 'SELECT * FROM companies WHERE id=?', (company_id,))
     icp_row = row(db, 'SELECT id,version,status,data FROM icp_profiles WHERE id=?',
                   (company['icp_id'],))
@@ -59,6 +59,6 @@ def research_report(db, company_id: int) -> dict:
             'icp': icp, 'profile': profile,
             'icp_match': {'icp_id': company['icp_id'], 'condition_evidence': criteria},
             'qualification': dict(qualification) if qualification else None,
-            'scoring': calculate_scores(db, company_id),
+            'scoring': calculate_scores(db, company_id, rules_path),
             'evidence': evidence, 'risks': risks, 'unknowns': unknowns,
             'next_step': next_step}
