@@ -29,13 +29,30 @@ def icp_create(db, data):
     for key in ('countries', 'industries', 'roles'):
         if not isinstance(data[key], list) or not all(isinstance(x, str) and x.strip() for x in data[key]):
             fail(f'{key} 必须是非空字符串数组')
+    capabilities = data.get('product_capabilities', [])
+    if not isinstance(capabilities, list) or any(not isinstance(x, str) or not x.strip()
+                                                  for x in capabilities):
+        fail('product_capabilities 必须是字符串数组')
+    criteria = data.get('icp_criteria', {})
+    if not isinstance(criteria, dict) or set(criteria) - {'required', 'bonus', 'excluded'}:
+        fail('icp_criteria 只能包含 required、bonus、excluded')
+    for key in ('required', 'bonus', 'excluded'):
+        values = criteria.get(key, [])
+        if not isinstance(values, list) or any(not isinstance(x, str) or not x.strip()
+                                               for x in values):
+            fail(f'icp_criteria.{key} 必须是字符串数组')
     name = data['supplier'].strip()
     s = db.execute('SELECT id FROM suppliers WHERE name=?', (name,)).fetchone()
     sid = s['id'] if s else db.execute('INSERT INTO suppliers(name) VALUES(?)', (name,)).lastrowid
     version = db.execute('SELECT COALESCE(MAX(version),0)+1 FROM icp_profiles WHERE supplier_id=?', (sid,)).fetchone()[0]
     identifier = db.execute('INSERT INTO icp_profiles(supplier_id,version,data,created_at) VALUES(?,?,?,?)', (sid, version, json.dumps(data, ensure_ascii=False), now())).lastrowid
     db.commit()
-    return {'icp_id': identifier, 'version': version, 'status': 'draft', 'product_profile': {'product': data['product'], 'application': data['application']}, 'market_profile': {'countries': data['countries'], 'industries': data['industries']}, 'target_role_profile': data['roles']}
+    return {'icp_id': identifier, 'version': version, 'status': 'draft',
+            'product_profile': {'product': data['product'], 'application': data['application']},
+            'product_capabilities': capabilities,
+            'market_profile': {'countries': data['countries'], 'industries': data['industries']},
+            'target_role_profile': data['roles'],
+            'icp_criteria': {key: criteria.get(key, []) for key in ('required', 'bonus', 'excluded')}}
 
 
 def approve_icp(db, identifier, reviewer):

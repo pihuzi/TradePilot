@@ -9,13 +9,16 @@ description: Use when 产品和目标市场资料. 生成待审批 ICP，明确�
 产品和目标市场资料。
 
 ## 执行流程
-1. 确认输入字段和数据来源；调用项目根目录 `python3 tradepilot.py --help` 检查接口。
-2. 使用 `python3 tradepilot.py --db tradepilot.db icp-create --help` 开始；按任务需要执行 `icp-approve` 和其他命令。
-3. 保存 JSON 结果和企业/ICP ID，提供原始证据 URL 与下一步；未核验事实不得写成采购意向。
-4. 人工确认审批节点；禁止把 CLI 参数 `--reviewer` 当作真实身份认证，生产环境应由宿主系统授权并审计。
+1. 核对供应商、产品、应用、产品能力、目标国家、行业及采购链角色；缺少已确认的产品事实时停止。
+2. 把 ICP 判断拆为 `required` 必要条件、`bonus` 加分条件、`excluded` 排除条件。没有证据支持的条件标为待核实，不写成企业事实。
+3. 调用 `icp-create` 生成有版本号的草案，核对 JSON 结构及原始资料；人工确认后调用 `icp-approve` 发布该版本。
+4. 仅将 `approved` 的 ICP ID 交给客户发现 Skill。记录审批人和时间；CLI 的 `--reviewer` 只是审计标签，生产环境须由宿主系统授权。
 
 ## 停止条件
 未有人类确认产品事实和目标范围时停止；未经审批不得发现客户。
+
+## 输入与输出
+`data.operation=icp-create` 时，`data.profile` 必须含 `supplier`、`product`、`application`、`countries[]`、`industries[]`、`roles[]`；可含 `product_capabilities[]` 及 `icp_criteria`（`required[]`、`bonus[]`、`excluded[]`）。输出返回 `icp_id`、版本、草案状态及结构化产品、市场、角色和条件。`icp-approve` 使用 `data.id` 和 `data.reviewer`，输出 `approved` 状态；重复审批失败。参考 `templates/profile.json`。
 
 ## 接口
 主控调用 `python3 tradepilot.py --db <数据库路径> skill-invoke <输入JSON文件>`；`data.operation` 必须属于本 Skill。调用失败时检查 `error.code` 和已记录的任务状态。

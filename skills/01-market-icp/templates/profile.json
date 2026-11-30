@@ -1,0 +1,14 @@
+{
+  "supplier": "Example Factory",
+  "product": "Seamless woven PU belt",
+  "application": "Industrial conveying",
+  "product_capabilities": ["Seamless weave", "Wear resistant PU surface"],
+  "countries": ["Germany"],
+  "industries": ["Machinery"],
+  "roles": ["Procurement", "Technical evaluator"],
+  "icp_criteria": {
+    "required": ["Makes or distributes industrial conveying equipment"],
+    "bonus": ["Has a public product line relevant to PU belts"],
+    "excluded": ["Consumer retail only"]
+  }
+}
