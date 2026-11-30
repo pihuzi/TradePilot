@@ -9,5 +9,6 @@
   },
   "min_match_score": 60,
   "min_evidence_confidence": 50,
+  "max_evidence_age_days": 365,
   "required_dimensions": []
 }

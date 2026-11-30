@@ -5,6 +5,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from services.core import row
+from services.evidence_service import freshness_of
 
 
 DEFAULT_WEIGHTS = {
@@ -30,6 +31,10 @@ def load_rules(path=None):
         value = rules.get(key)
         if type(value) is not int or not 0 <= value <= 100:
             raise ValueError(f'评分规则 {key} 必须在 0 到 100 之间')
+    max_age = rules.get('max_evidence_age_days', 365)
+    if type(max_age) is not int or max_age < 0:
+        raise ValueError('评分规则 max_evidence_age_days 必须是非负整数')
+    rules['max_evidence_age_days'] = max_age
     required = rules.get('required_dimensions')
     if not isinstance(required, list) or any(
             not isinstance(key, str) or key not in weights for key in required) or len(required) != len(set(required)):
@@ -37,7 +42,7 @@ def load_rules(path=None):
     return rules
 
 
-def calculate_scores(db, company_id: int, rules_path=None) -> dict:
+def calculate_scores(db, company_id: int, rules_path=None, *, as_of=None) -> dict:
     rules = load_rules(rules_path)
     weights = rules['weights']
     company = row(db, 'SELECT icp_id FROM companies WHERE id=?', (company_id,))
@@ -87,8 +92,18 @@ def calculate_scores(db, company_id: int, rules_path=None) -> dict:
             for criterion, value in negative_links[item['id']])]
     fit = round(100 * sum(weight for key, weight in weights.items()
                           if dimensions[key] and not contradicted[key]) / sum(weights.values()))
-    hosts = {urlsplit(item['source_url']).hostname for item in verified + negatives}
-    confidence = min(100, len(hosts) * 50)
+    freshness = []
+    host_points = {}
+    for item in verified + negatives:
+        state = freshness_of(item, as_of=as_of,
+                             max_age_days=rules['max_evidence_age_days'])
+        points = 20 if state['freshness_status'] == 'stale' else 50
+        host = urlsplit(item['source_url']).hostname
+        host_points[host] = max(host_points.get(host, 0), points)
+        freshness.append({'evidence_id': item['id'],
+                          'status': state['freshness_status'],
+                          'age_days': state['evidence_age_days']})
+    confidence = min(100, sum(host_points.values()))
     return {'icp_match_score': fit, 'evidence_confidence': confidence,
             'dimensions': {key: {'weight': weight,
                 'status': 'contradicted' if contradicted[key] else
@@ -97,6 +112,7 @@ def calculate_scores(db, company_id: int, rules_path=None) -> dict:
                 'negative_evidence_ids': contradicted[key]}
                 for key, weight in weights.items()},
             'negative_evidence_ids': [item['id'] for item in negatives],
+            'evidence_freshness': freshness,
             'rule_evaluation': {'version': rules['version'],
                 'match_threshold_met': fit >= rules['min_match_score'],
                 'confidence_threshold_met': confidence >= rules['min_evidence_confidence'],

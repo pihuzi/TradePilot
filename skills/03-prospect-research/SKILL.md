@@ -18,6 +18,7 @@ description: Use when 候选企业与可核验公开证据. 分别标记事实�
 7. `assess` 与 `research-report` 分别输出 `icp_match_score` 和 `evidence_confidence`。匹配维度仅采用已核验且明确关联 ICP 条件的证据；没有明确企业类型证据时保持未知。证据置信度按不同来源域名计算，不把发现候选的线索算作业务证据。
 8. 评分规则在 `config/scoring_rules.json`；调用 `assess` 或 `research-report` 时可用 `data.rules_path` 指向另一份本地 JSON。规则包含五个维度权重、匹配与置信度阈值、必要维度以及版本号。结果的 `rule_evaluation` 明示阈值是否达到及缺失的必要维度。
 9. 对明确的不匹配、业务终止或产品不相关材料，先用 `evidence-add` 标记 `status=contradicted` 并关联对应 ICP 条件；人工核实原文后调用 `evidence-review-negative`。已核实负面证据会在评分结果中列出 ID，并使被矛盾的维度失去匹配分；资格评估暂停进入待审核。
+10. `evidence_freshness` 列出已核验证据的时效；超过规则中的 `max_evidence_age_days` 时，该来源对 `evidence_confidence` 的贡献由 50 降为 20。无发布时间的来源标为未知，需人工核实时间。
 
 ## 停止条件
 未核验业务证据时不通过资格；岗位不等于决策权。
