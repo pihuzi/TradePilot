@@ -1,5 +1,6 @@
 ---
 name: 04-outreach-followup
+version: 1.0.0
 description: Use when 已审核资格客户、联系人来源和邮件正文. 生成待审核草稿；审批后才能通过已配置 SMTP 发送；记录反馈和停止联系。
 ---
 # 04-outreach-followup

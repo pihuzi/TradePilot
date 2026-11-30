@@ -1,5 +1,6 @@
 ---
 name: 01-market-icp
+version: 1.0.0
 description: Use when 产品和目标市场资料. 生成待审批 ICP，明确产品、应用、国家、行业、采购角色。
 ---
 # 01-market-icp

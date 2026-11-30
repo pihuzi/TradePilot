@@ -1,5 +1,6 @@
 ---
 name: 02-prospect-discovery
+version: 1.0.0
 description: Use when 已批准 ICP 与公开候选来源. 记录有来源的候选企业并按 ICP+域名去重；搜索标题不等于事实。
 ---
 # 02-prospect-discovery

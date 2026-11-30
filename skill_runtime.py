@@ -3,6 +3,7 @@ import json
 from uuid import uuid4
 
 from task_runtime import now
+from skills.versions import skill_version
 
 
 CLI_SKILLS = {
@@ -42,11 +43,12 @@ STAGE_SKILLS = {
 
 def begin_skill(db, task_id, skill_name, skill_input):
     skill_run_id = str(uuid4())
+    version = skill_version(skill_name)
     with db:
         db.execute('''INSERT INTO skill_runs(
-            skill_run_id,task_id,skill_name,input_json,status,created_at)
-            VALUES(?,?,?,?,'running',?)''',
-            (skill_run_id, task_id, skill_name,
+            skill_run_id,task_id,skill_name,skill_version,input_json,status,created_at)
+            VALUES(?,?,?,?,?,'running',?)''',
+            (skill_run_id, task_id, skill_name, version,
              json.dumps(skill_input, ensure_ascii=False, default=str), now()))
     return skill_run_id
 

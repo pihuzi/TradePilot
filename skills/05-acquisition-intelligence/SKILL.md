@@ -1,5 +1,6 @@
 ---
 name: 05-acquisition-intelligence
+version: 1.0.0
 description: Use when 企业、证据、触达和转化事件. 统计有明确口径的企业、回复及机会；反馈用于提出 ICP 建议，绝不自动改正式版本。
 ---
 # 05-acquisition-intelligence

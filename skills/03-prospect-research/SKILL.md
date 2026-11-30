@@ -1,5 +1,6 @@
 ---
 name: 03-prospect-research
+version: 1.0.0
 description: Use when 候选企业与可核验公开证据. 分别标记事实、推断和未知；人工核验证据、评分、资格审批。
 ---
 # 03-prospect-research
