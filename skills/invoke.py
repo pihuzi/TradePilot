@@ -22,6 +22,26 @@ def _execute(db, operation: str, data: dict):
         return core.approve_icp(db, data['id'], data['reviewer'])
     if operation == 'discover':
         return core.discover(db, data['icp_id'], data['candidates'])
+    if operation == 'discover-sources':
+        from providers.discovery import (BingSearchProvider, DirectoryProvider,
+                                         SearchResultProvider, discover_from_providers)
+        sources = data['sources']
+        if not isinstance(sources, list) or not sources:
+            raise ValueError('sources must be a nonempty array')
+        providers = []
+        for source in sources:
+            if not isinstance(source, dict):
+                raise ValueError('source must be an object')
+            kind = source.get('type')
+            if kind == 'directory':
+                providers.append(DirectoryProvider(source.get('items')))
+            elif kind == 'search_results':
+                providers.append(SearchResultProvider(source.get('items')))
+            elif kind == 'bing_rss':
+                providers.append(BingSearchProvider())
+            else:
+                raise ValueError(f'Unknown discovery source: {kind}')
+        return discover_from_providers(db, data['icp_id'], providers, data.get('limit', 20))
     if operation == 'candidate-add':
         return core.candidate_add(db, data['icp_id'], data['candidate'])
     if operation == 'candidate-list':

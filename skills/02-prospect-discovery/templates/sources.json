@@ -1,0 +1,21 @@
+{
+  "operation": "discover-sources",
+  "icp_id": 1,
+  "limit": 20,
+  "sources": [
+    {
+      "type": "directory",
+      "items": [
+        {
+          "name": "Example GmbH",
+          "website": "https://example.org",
+          "country": "Germany",
+          "industry": "Machinery",
+          "source_url": "https://directory.example.org/example",
+          "discovery_reason": "Listed in industrial machinery directory"
+        }
+      ]
+    },
+    {"type": "bing_rss"}
+  ]
+}

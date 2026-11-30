@@ -9,13 +9,16 @@ description: Use when 已批准 ICP 与公开候选来源. 记录有来源的候
 已批准 ICP 与公开候选来源。
 
 ## 执行流程
-1. 确认输入字段和数据来源；调用项目根目录 `python3 tradepilot.py --help` 检查接口。
-2. 使用 `python3 tradepilot.py --db tradepilot.db discover --help` 开始；按任务需要执行 `fetch` 和其他命令。
-3. 保存 JSON 结果和企业/ICP ID，提供原始证据 URL 与下一步；未核验事实不得写成采购意向。
-4. 人工确认审批节点；禁止把 CLI 参数 `--reviewer` 当作真实身份认证，生产环境应由宿主系统授权并审计。
+1. 确认 ICP 已审批；从产品、行业和国家生成可记录的搜索策略。
+2. 通过 `discover-sources` 调用 Bing RSS、目录导入或已取得的搜索结果 Provider；每条结果需有名称、来源 URL 和发现原因。
+3. 归一化名称、国家和官网域名；同一 ICP 下相同域名的结果合并为一个未核实候选，分别保存每个来源。
+4. 向主控返回候选 ID、策略和来源；人工核实身份、官网与来源后才能晋升正式企业。搜索标题不等于企业事实。
 
 ## 停止条件
 来源缺失或 ICP 未批准时停止；不触达。
+
+## 多来源输入
+`data.operation=discover-sources`，`data.icp_id` 为已审批 ICP，`data.sources` 是非空数组。来源类型支持 `bing_rss`、`directory` 和 `search_results`；后两者提供 `items[]`。每项含 `name`、`source_url`、`discovery_reason`，可含 `website`、`country`、`industry`。输出 `strategy` 与去重后的 `candidates[]`；`candidate_sources` 保存每条来源。`bing_rss` 需要可用网络，目录和已取得的搜索结果可离线运行。
 
 ## 接口
 主控调用 `python3 tradepilot.py --db <数据库路径> skill-invoke <输入JSON文件>`；`data.operation` 必须属于本 Skill。调用失败时检查 `error.code` 和已记录的任务状态。
