@@ -17,6 +17,17 @@
         }
       ]
     },
-    {"type": "bing_rss"}
+    {"type": "bing_rss"},
+    {
+      "type": "signal",
+      "items": [{
+        "name": "Example GmbH",
+        "website": "https://example.org",
+        "signal_type": "hiring",
+        "signal_text": "Public vacancy for a process engineer",
+        "source_url": "https://example.org/careers/process-engineer",
+        "observed_at": "2026-11-30T10:00:00Z"
+      }]
+    }
   ]
 }

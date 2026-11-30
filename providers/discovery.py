@@ -10,6 +10,7 @@ from providers.discovery_contract import (DiscoveryProvider, DiscoveryProviderEr
 from providers.directory import DirectoryProvider
 from providers.web import search_rss
 from providers.search import build_search_queries
+from providers.signal import SignalProvider
 from services.core import candidate_add, row
 from task_runtime import now
 
@@ -109,6 +110,11 @@ def discover_from_providers(db, icp_id: int, providers: list[DiscoveryProvider],
                 (candidate_id,provider,source_type,source_url,discovery_reason,discovered_at)
                 VALUES(?,?,?,?,?,?)''', (identifier, provider.name, provider.source_type,
                                          source_url, reason.strip(), now()))
+            if provider.source_type == 'signal':
+                db.execute('''INSERT OR IGNORE INTO candidate_signals
+                    (candidate_id,signal_type,signal_text,source_url,observed_at,recorded_at)
+                    VALUES(?,?,?,?,?,?)''', (identifier, item['signal_type'], item['signal_text'],
+                                              source_url, item['observed_at'], now()))
         candidates[identifier] = {'candidate_id': identifier, 'name': name,
                                   'domain': normalize_domain(website) if website else None}
     return {'icp_id': icp_id, 'strategy': strategy, 'candidates': list(candidates.values())}
@@ -118,3 +124,4 @@ register_provider('directory', lambda source: DirectoryProvider(
     source.get('items'), source.get('directory_kind', 'directory')))
 register_provider('search_results', lambda source: SearchResultProvider(source.get('items')))
 register_provider('bing_rss', lambda source: BingSearchProvider())
+register_provider('signal', lambda source: SignalProvider(source.get('items')))

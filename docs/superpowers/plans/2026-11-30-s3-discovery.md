@@ -59,10 +59,10 @@
 
 **Interface:** `SignalProvider.search(query, filters, limit)` yields hiring, expansion, procurement notice and product change signals with company identity and source; signals are leads, never verified purchase intent.
 
-- [ ] Test each supported signal type and reject a signal without company or URL.
-- [ ] Confirm failure because the Provider is absent.
-- [ ] Add the Provider and register it; keep signal text and observation time.
-- [ ] Verify and commit S3-04.
+- [x] Test each supported signal type and reject a signal without company or URL.
+- [x] Confirm failure because the Provider is absent.
+- [x] Add the Provider and register it; keep signal text and observation time.
+- [x] Verify and commit S3-04.
 
 ### S3-05 Paid Data Provider
 
@@ -99,7 +99,7 @@
 
 ### S3-08 Discovery run audit
 
-**Files:** `migrations/discovery_runs_v17.py` (new), `database.py`, `services/discovery_runs.py` (new), `providers/discovery.py`, `tests/test_discovery_runs.py` (new), `doc/S3-08-发现任务记录.md` (new).
+**Files:** `migrations/discovery_runs_v18.py` (new), `database.py`, `services/discovery_runs.py` (new), `providers/discovery.py`, `tests/test_discovery_runs.py` (new), `doc/S3-08-发现任务记录.md` (new).
 
 **Interface:** `discovery_runs` stores ICP, strategy, Provider names, started/finished timestamps, status and result IDs. A failed run retains its error; successful run can be replayed from stored inputs.
 
