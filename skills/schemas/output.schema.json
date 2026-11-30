@@ -1,0 +1,31 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "TradePilot Skill output v1.0",
+  "type": "object",
+  "required": ["schema_version", "task_id", "skill_name", "status", "created_at", "data", "references", "error"],
+  "properties": {
+    "schema_version": {"const": "1.0"},
+    "task_id": {"type": "string", "minLength": 1},
+    "skill_name": {"enum": ["01-market-icp", "02-prospect-discovery", "03-prospect-research", "04-outreach-followup", "05-acquisition-intelligence"]},
+    "status": {"enum": ["pending", "completed", "failed", "pending_approval"]},
+    "created_at": {"type": "string", "format": "date-time", "pattern": "Z$"},
+    "data": {"type": "object"},
+    "references": {"type": "array", "items": {"$ref": "#/$defs/reference"}},
+    "error": {
+      "oneOf": [
+        {"type": "null"},
+        {"type": "object", "required": ["code", "message"], "properties": {
+          "code": {"type": "string"}, "message": {"type": "string"}}, "additionalProperties": true}
+      ]
+    }
+  },
+  "$defs": {
+    "reference": {
+      "type": "object",
+      "required": ["type", "id"],
+      "properties": {"type": {"type": "string", "minLength": 1}, "id": {"type": "string", "minLength": 1}},
+      "additionalProperties": true
+    }
+  },
+  "additionalProperties": false
+}

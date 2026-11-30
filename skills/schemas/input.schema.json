@@ -1,0 +1,23 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "TradePilot Skill input v1.0",
+  "type": "object",
+  "required": ["schema_version", "task_id", "skill_name", "data", "references", "approval_required"],
+  "properties": {
+    "schema_version": {"const": "1.0"},
+    "task_id": {"type": "string", "minLength": 1},
+    "skill_name": {"enum": ["01-market-icp", "02-prospect-discovery", "03-prospect-research", "04-outreach-followup", "05-acquisition-intelligence"]},
+    "data": {"type": "object"},
+    "references": {"type": "array", "items": {"$ref": "#/$defs/reference"}},
+    "approval_required": {"type": "boolean"}
+  },
+  "$defs": {
+    "reference": {
+      "type": "object",
+      "required": ["type", "id"],
+      "properties": {"type": {"type": "string", "minLength": 1}, "id": {"type": "string", "minLength": 1}},
+      "additionalProperties": true
+    }
+  },
+  "additionalProperties": false
+}
