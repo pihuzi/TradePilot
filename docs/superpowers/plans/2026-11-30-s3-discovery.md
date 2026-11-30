@@ -37,10 +37,10 @@
 
 **Interface:** `build_search_queries(icp: dict) -> list[dict]`; `BingSearchProvider.search(query, filters, limit)` returns source bearing candidate records. Queries combine product, country, industry and company type; malformed RSS and empty items produce explicit outcomes.
 
-- [ ] Test deterministic strategy combinations and RSS parsing with a local fixture.
-- [ ] Confirm tests fail on the current single fixed query.
-- [ ] Implement strategy generation and filtered RSS conversion with bounded request handling.
-- [ ] Verify and commit S3-02.
+- [x] Test deterministic strategy combinations and RSS parsing with a local fixture.
+- [x] Confirm tests fail on the current single fixed query.
+- [x] Implement strategy generation and filtered RSS conversion with bounded request handling.
+- [x] Verify and commit S3-02.
 
 ### S3-03 Directory Provider
 

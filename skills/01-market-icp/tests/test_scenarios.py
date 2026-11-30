@@ -2,6 +2,17 @@ from tests.skill_scenario_fixture import PROFILE, SkillScenario
 
 
 class MarketICPScenarios(SkillScenario):
+    def test_company_types_are_structured_for_discovery_strategy(self):
+        profile = {**PROFILE, 'company_types': ['manufacturer', 'distributor']}
+        result = self.invoke('01-market-icp', 'icp-create', profile=profile)
+        self.assertEqual(result['data']['market_profile']['company_types'],
+                         ['manufacturer', 'distributor'])
+
+    def test_invalid_company_type_is_rejected(self):
+        result = self.invoke('01-market-icp', 'icp-create',
+                             profile={**PROFILE, 'company_types': ['manufacturer', '']})
+        self.assertEqual(result['status'], 'failed')
+
     def test_structured_capabilities_and_criteria_are_published_with_approved_version(self):
         profile = {**PROFILE, 'product_capabilities': ['Wear resistant PU', 'Seamless weave'],
                    'icp_criteria': {'required': ['Makes conveying equipment'],

@@ -29,6 +29,10 @@ def icp_create(db, data):
     for key in ('countries', 'industries', 'roles'):
         if not isinstance(data[key], list) or not all(isinstance(x, str) and x.strip() for x in data[key]):
             fail(f'{key} 必须是非空字符串数组')
+    company_types = data.get('company_types', ['manufacturer'])
+    if not isinstance(company_types, list) or not company_types or any(
+            not isinstance(value, str) or not value.strip() for value in company_types):
+        fail('company_types 必须是非空字符串数组')
     capabilities = data.get('product_capabilities', [])
     if not isinstance(capabilities, list) or any(not isinstance(x, str) or not x.strip()
                                                   for x in capabilities):
@@ -50,7 +54,8 @@ def icp_create(db, data):
     return {'icp_id': identifier, 'version': version, 'status': 'draft',
             'product_profile': {'product': data['product'], 'application': data['application']},
             'product_capabilities': capabilities,
-            'market_profile': {'countries': data['countries'], 'industries': data['industries']},
+            'market_profile': {'countries': data['countries'], 'industries': data['industries'],
+                               'company_types': company_types},
             'target_role_profile': data['roles'],
             'icp_criteria': {key: criteria.get(key, []) for key in ('required', 'bonus', 'excluded')}}
 

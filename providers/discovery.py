@@ -8,6 +8,7 @@ from domain.company_identity import normalize_country, normalize_domain, normali
 from providers.discovery_contract import (DiscoveryProvider, DiscoveryProviderError,
                                           create_provider, register_provider, validate_result)
 from providers.web import search_rss
+from providers.search import build_search_queries
 from services.core import candidate_add, row
 from task_runtime import now
 
@@ -38,14 +39,22 @@ class BingSearchProvider(DiscoveryProvider):
     source_type = 'search'
 
     def search(self, query, filters, limit):
-        root = ET.fromstring(search_rss(query))
         results = []
-        for item in root.findall('.//item'):
-            name, link = item.findtext('title'), item.findtext('link')
-            if name and link:
-                results.append({'name': name, 'source_type': self.source_type,
-                                'source_url': link,
-                                'discovery_reason': item.findtext('description') or name})
+        queries = filters.get('queries', [query])
+        for terms in queries:
+            try:
+                root = ET.fromstring(search_rss(terms))
+            except ET.ParseError as exc:
+                raise DiscoveryProviderError('PROVIDER_FAILURE', 'Bing RSS returned invalid XML') from exc
+            for item in root.findall('.//item'):
+                name, link = item.findtext('title'), item.findtext('link')
+                if name and link:
+                    excerpt = item.findtext('description') or name
+                    results.append({'name': name, 'source_type': self.source_type,
+                                    'source_url': link,
+                                    'discovery_reason': f'{terms}: {excerpt}'})
+                if len(results) >= limit:
+                    break
             if len(results) >= limit:
                 break
         return results
@@ -56,9 +65,10 @@ def discovery_strategy(db, icp_id: int) -> dict:
     if icp['status'] != 'approved':
         raise ValueError('ICP 必须先由人工审批')
     data = json.loads(icp['data'])
-    terms = [data['product'], data['industries'][0], data['countries'][0]]
-    return {'query': ' '.join(f'"{term}"' for term in terms) + ' manufacturer company',
+    queries = build_search_queries(data)
+    return {'query': queries[0], 'queries': queries,
             'countries': data['countries'], 'industries': data['industries'],
+            'company_types': data.get('company_types', ['manufacturer']),
             'roles': data['roles']}
 
 

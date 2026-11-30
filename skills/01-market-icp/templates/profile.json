@@ -5,6 +5,7 @@
   "product_capabilities": ["Seamless weave", "Wear resistant PU surface"],
   "countries": ["Germany"],
   "industries": ["Machinery"],
+  "company_types": ["manufacturer", "distributor"],
   "roles": ["Procurement", "Technical evaluator"],
   "icp_criteria": {
     "required": ["Makes or distributes industrial conveying equipment"],

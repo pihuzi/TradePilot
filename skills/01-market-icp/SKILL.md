@@ -18,7 +18,7 @@ description: Use when 产品和目标市场资料. 生成待审批 ICP，明确�
 未有人类确认产品事实和目标范围时停止；未经审批不得发现客户。
 
 ## 输入与输出
-`data.operation=icp-create` 时，`data.profile` 必须含 `supplier`、`product`、`application`、`countries[]`、`industries[]`、`roles[]`；可含 `product_capabilities[]` 及 `icp_criteria`（`required[]`、`bonus[]`、`excluded[]`）。输出返回 `icp_id`、版本、草案状态及结构化产品、市场、角色和条件。`icp-approve` 使用 `data.id` 和 `data.reviewer`，输出 `approved` 状态；重复审批失败。参考 `templates/profile.json`。
+`data.operation=icp-create` 时，`data.profile` 必须含 `supplier`、`product`、`application`、`countries[]`、`industries[]`、`roles[]`；可含 `company_types[]`、`product_capabilities[]` 及 `icp_criteria`（`required[]`、`bonus[]`、`excluded[]`）。`company_types[]` 用于发现搜索词，省略时使用 `manufacturer`。输出返回 `icp_id`、版本、草案状态及结构化产品、市场、角色和条件。`icp-approve` 使用 `data.id` 和 `data.reviewer`，输出 `approved` 状态；重复审批失败。参考 `templates/profile.json`。
 
 ## 接口
 主控调用 `python3 tradepilot.py --db <数据库路径> skill-invoke <输入JSON文件>`；`data.operation` 必须属于本 Skill。调用失败时检查 `error.code` 和已记录的任务状态。
