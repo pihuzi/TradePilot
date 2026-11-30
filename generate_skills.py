@@ -1,8 +1,29 @@
 """Generate the five portable business skill packages from a shared interface."""
 import json
+import argparse
 from pathlib import Path
 
-ROOT = Path(__file__).parent / 'skills'
+parser = argparse.ArgumentParser(description='Initialize portable business Skill files')
+parser.add_argument('--root', type=Path, default=Path(__file__).parent / 'skills')
+parser.add_argument('--overwrite', action='store_true', help='Explicitly replace existing generated files')
+args = parser.parse_args()
+ROOT = args.root
+created = skipped = overwritten = 0
+
+
+def write_file(path, content):
+    global created, skipped, overwritten
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if path.exists() and not args.overwrite:
+        skipped += 1
+        return
+    if path.exists():
+        overwritten += 1
+    else:
+        created += 1
+    path.write_text(content, encoding='utf-8')
+
+
 SPECS = [
     ('01-market-icp', '产品和目标市场资料', '生成待审批 ICP，明确产品、应用、国家、行业、采购角色。', 'icp-create', 'icp-approve', '未有人类确认产品事实和目标范围时停止；未经审批不得发现客户。'),
     ('02-prospect-discovery', '已批准 ICP 与公开候选来源', '记录有来源的候选企业并按 ICP+域名去重；搜索标题不等于事实。', 'discover', 'fetch', '来源缺失或 ICP 未批准时停止；不触达。'),
@@ -14,8 +35,9 @@ for name, trigger, purpose, start, end, stop in SPECS:
     base = ROOT / name
     for folder in ('references', 'scripts', 'templates', 'tests'):
         (base / folder).mkdir(parents=True, exist_ok=True)
-    (base / 'SKILL.md').write_text(f'''---
+    write_file(base / 'SKILL.md', f'''---
 name: {name}
+version: 1.0.0
 description: Use when {trigger}. {purpose}
 ---
 # {name}
@@ -34,14 +56,14 @@ description: Use when {trigger}. {purpose}
 
 ## 接口
 输入输出均为 JSON（带状态、UTC 时间和来源的 SQLite 记录）；参见 templates/ 和项目 README。运行时由 Ekko Studio 的主控 Agent 调用 CLI，不另建 Web 界面。
-''', encoding='utf-8')
-    (base / 'references/rules.md').write_text(f'# 规则\n{stop}\n所有业务判断区分 observed/inferred/unknown/contradicted；联系人与企业分开管理。\n', encoding='utf-8')
-    (base / 'references/methodology.md').write_text(f'# 方法\n{purpose}\n证据需保留原始 URL、摘要、采集时间、核验状态；公开业务活动不等于购买意图。\n', encoding='utf-8')
-    (base / 'references/quality-criteria.md').write_text('# 质量门槛\n必须有来源；不可访问的来源标记未核验；缺失字段拒绝；审批、去重和费用边界须通过测试。\n', encoding='utf-8')
-    (base / 'templates/input.json').write_text(json.dumps({'task_id': None, 'skill_name': name, 'supplier_id': None, 'icp_id': None, 'input_reference': [], 'approval_required': True}, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
-    (base / 'templates/output.json').write_text(json.dumps({'task_id': None, 'skill_name': name, 'task_status': 'pending', 'created_at': None, 'output_reference': [], 'source_url': None}, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
-    (base / 'tests/test_cases.json').write_text(json.dumps({'cases': ['valid_input', 'missing_input', 'invalid_input', 'unavailable_source', 'low_confidence', 'duplicate', 'interrupted', 'output_shape', 'approval_and_cost_gate']}, indent=2) + '\n', encoding='utf-8')
-    (base / 'scripts/validate.py').write_text('''import json
+''')
+    write_file(base / 'references/rules.md', f'# 规则\n{stop}\n所有业务判断区分 observed/inferred/unknown/contradicted；联系人与企业分开管理。\n')
+    write_file(base / 'references/methodology.md', f'# 方法\n{purpose}\n证据需保留原始 URL、摘要、采集时间、核验状态；公开业务活动不等于购买意图。\n')
+    write_file(base / 'references/quality-criteria.md', '# 质量门槛\n必须有来源；不可访问的来源标记未核验；缺失字段拒绝；审批、去重和费用边界须通过测试。\n')
+    write_file(base / 'templates/input.json', json.dumps({'schema_version': '1.0', 'task_id': 'task_example', 'skill_name': name, 'data': {}, 'references': [], 'approval_required': True}, ensure_ascii=False, indent=2) + '\n')
+    write_file(base / 'templates/output.json', json.dumps({'schema_version': '1.0', 'task_id': 'task_example', 'skill_name': name, 'status': 'pending', 'created_at': '2026-11-30T00:00:00Z', 'data': {}, 'references': [], 'error': None}, ensure_ascii=False, indent=2) + '\n')
+    write_file(base / 'tests/test_cases.json', json.dumps({'cases': ['valid_input', 'missing_input', 'invalid_input', 'unavailable_source', 'low_confidence', 'duplicate', 'interrupted', 'output_shape', 'approval_and_cost_gate']}, indent=2) + '\n')
+    write_file(base / 'scripts/validate.py', '''import json
 import sys
 from pathlib import Path
 
@@ -55,21 +77,22 @@ def main():
 
 if __name__ == '__main__':
     main()
-''', encoding='utf-8')
-    (base / 'scripts/process.py').write_text(f'''import subprocess
+''')
+    write_file(base / 'scripts/process.py', f'''import subprocess
 import sys
 from pathlib import Path
 
 if __name__ == '__main__':
     root = Path(__file__).resolve().parents[3]
     raise SystemExit(subprocess.call([sys.executable, str(root / 'tradepilot.py'), *sys.argv[1:]]))
-''', encoding='utf-8')
-    (base / 'scripts/export.py').write_text('''import json
+''')
+    write_file(base / 'scripts/export.py', '''import json
 import sys
 from pathlib import Path
 
 if __name__ == '__main__':
     data = json.loads(Path(sys.argv[1]).read_text(encoding='utf-8'))
     Path(sys.argv[2]).write_text(json.dumps(data, ensure_ascii=False, indent=2) + '\\n', encoding='utf-8')
-''', encoding='utf-8')
-print('generated', len(SPECS), 'skills')
+''')
+print(json.dumps({'skills': len(SPECS), 'created': created,
+                  'skipped': skipped, 'overwritten': overwritten}))
