@@ -104,7 +104,32 @@ def calculate_scores(db, company_id: int, rules_path=None, *, as_of=None) -> dic
                           'status': state['freshness_status'],
                           'age_days': state['evidence_age_days']})
     confidence = min(100, sum(host_points.values()))
+    required_unknown = [key for key in rules['required_dimensions']
+                        if not dimensions[key] and not contradicted[key]]
+    required_contradicted = [key for key in rules['required_dimensions']
+                            if contradicted[key]]
+    match_met = fit >= rules['min_match_score']
+    confidence_met = confidence >= rules['min_evidence_confidence']
+    if negatives or required_contradicted:
+        recommendation = {'status': 'unqualified',
+            'reasons': ['已核验负面证据或必要条件与目标客户画像矛盾'],
+            'evidence_ids': [item['id'] for item in negatives]}
+    elif required_unknown or not match_met or not confidence_met:
+        reasons = []
+        if required_unknown:
+            reasons.append('必要条件尚未核实：' + ', '.join(required_unknown))
+        if not match_met:
+            reasons.append('匹配度低于规则阈值，需补充对应业务证据')
+        if not confidence_met:
+            reasons.append('已核验证据的来源或时效不足')
+        recommendation = {'status': 'pending_verification',
+            'reasons': reasons, 'evidence_ids': [item['id'] for item in verified]}
+    else:
+        recommendation = {'status': 'qualified',
+            'reasons': ['匹配度、证据置信度和必要条件均达到规则要求；仍需人工确认资格'],
+            'evidence_ids': [item['id'] for item in verified]}
     return {'icp_match_score': fit, 'evidence_confidence': confidence,
+            'qualification_recommendation': recommendation,
             'dimensions': {key: {'weight': weight,
                 'status': 'contradicted' if contradicted[key] else
                           'supported' if dimensions[key] else 'unknown',
@@ -114,7 +139,7 @@ def calculate_scores(db, company_id: int, rules_path=None, *, as_of=None) -> dic
             'negative_evidence_ids': [item['id'] for item in negatives],
             'evidence_freshness': freshness,
             'rule_evaluation': {'version': rules['version'],
-                'match_threshold_met': fit >= rules['min_match_score'],
-                'confidence_threshold_met': confidence >= rules['min_evidence_confidence'],
-                'required_unknown': [key for key in rules['required_dimensions']
-                                     if not dimensions[key] or contradicted[key]]}}
+                'match_threshold_met': match_met,
+                'confidence_threshold_met': confidence_met,
+                'required_unknown': required_unknown,
+                'required_contradicted': required_contradicted}}
