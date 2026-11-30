@@ -16,6 +16,7 @@ CLI_SKILLS = {
     'evidence-list': '03-prospect-research', 'evidence-verify': '03-prospect-research',
     'assess': '03-prospect-research', 'qualify': '03-prospect-research',
     'research-site': '03-prospect-research',
+    'cross-validate': '03-prospect-research',
     'report': '03-prospect-research',
     'contact-add': '04-outreach-followup', 'contact-verify': '04-outreach-followup',
     'draft': '04-outreach-followup', 'draft-approve': '04-outreach-followup',

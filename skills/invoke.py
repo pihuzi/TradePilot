@@ -44,6 +44,9 @@ def _execute(db, operation: str, data: dict):
     if operation == 'research-site':
         from providers.research import research_website
         return research_website(db, data['company_id'], max_pages=data.get('max_pages', 6))
+    if operation == 'cross-validate':
+        from services.cross_validation import cross_validate_claim
+        return cross_validate_claim(db, data['company_id'], data['claim'])
     if operation == 'evidence-add':
         core.row(db, 'SELECT id FROM companies WHERE id=?', (data['company_id'],))
         return core.add_evidence(db, data['company_id'], data['evidence'])
