@@ -70,10 +70,10 @@
 
 **Interface:** `PaidDataProvider.search(query, filters, limit)` delegates to an injected adapter and records supplier identity, provenance and known or unknown cost. No supplier credential is bundled.
 
-- [ ] Test adapter replacement, missing authorization and cost recording.
-- [ ] Confirm failure because the interface is absent.
-- [ ] Implement the authorization gate and adapter boundary without making a paid network call in tests.
-- [ ] Verify and commit S3-05.
+- [x] Test adapter replacement, missing authorization and cost recording.
+- [x] Confirm failure because the interface is absent.
+- [x] Implement the authorization gate and adapter boundary without making a paid network call in tests.
+- [x] Verify and commit S3-05.
 
 ### S3-06 Candidate Normalizer
 
@@ -99,7 +99,7 @@
 
 ### S3-08 Discovery run audit
 
-**Files:** `migrations/discovery_runs_v18.py` (new), `database.py`, `services/discovery_runs.py` (new), `providers/discovery.py`, `tests/test_discovery_runs.py` (new), `doc/S3-08-发现任务记录.md` (new).
+**Files:** `migrations/discovery_runs_v19.py` (new), `database.py`, `services/discovery_runs.py` (new), `providers/discovery.py`, `tests/test_discovery_runs.py` (new), `doc/S3-08-发现任务记录.md` (new).
 
 **Interface:** `discovery_runs` stores ICP, strategy, Provider names, started/finished timestamps, status and result IDs. A failed run retains its error; successful run can be replayed from stored inputs.
 
