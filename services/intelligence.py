@@ -1,5 +1,7 @@
 """Read-only acquisition funnel, source quality and cost report."""
 
+from services.source_quality import source_quality
+
 
 def _ratio(numerator, denominator):
     return round(numerator / denominator, 4) if denominator and numerator <= denominator else None
@@ -32,16 +34,7 @@ def acquisition_report(db, icp_id=None):
         'contacted_to_replied': _ratio(funnel['replied'], funnel['contacted']),
         'replied_to_opportunity': _ratio(funnel['opportunities'], funnel['replied']),
     }
-    source_filter = 'WHERE p.icp_id=?' if icp_id is not None else ''
-    sources = [dict(row) for row in db.execute(f'''SELECT s.provider,s.source_type,
-        COUNT(DISTINCT s.candidate_id) AS candidates,
-        COUNT(DISTINCT CASE WHEN p.promoted_company_id IS NOT NULL THEN s.candidate_id END) AS promoted,
-        COUNT(DISTINCT CASE WHEN c.status='qualified' THEN s.candidate_id END) AS qualified
-        FROM candidate_sources s JOIN prospect_candidates p ON p.id=s.candidate_id
-        LEFT JOIN companies c ON c.id=p.promoted_company_id
-        {source_filter} GROUP BY s.provider,s.source_type ORDER BY s.provider,s.source_type''', args)]
-    for source in sources:
-        source['qualified_rate'] = _ratio(source['qualified'], source['candidates'])
+    sources = source_quality(db, icp_id)
     legacy_cost = db.execute('SELECT COALESCE(SUM(amount),0) FROM cost_records').fetchone()[0]
     metered_cost = db.execute("SELECT COALESCE(SUM(amount),0) FROM call_usage WHERE currency='USD'").fetchone()[0]
     unknown_calls = db.execute('SELECT COALESCE(SUM(call_count),0) FROM call_usage WHERE amount IS NULL').fetchone()[0]

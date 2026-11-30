@@ -114,7 +114,7 @@
 
 **Interface:** `source_quality(db, provider=None)` separates official company pages, curated directories and aggregation results; reports qualified yield and confidence with real source counts.
 
-- [ ] Test official and aggregator sources with equal raw hits but different quality.
-- [ ] Observe failure against the current count only report.
-- [ ] Add transparent quality rules and surface them in acquisition reports without treating source quality as verified business fit.
-- [ ] Verify and commit S3-09.
+- [x] Test official and aggregator sources with equal raw hits but different quality.
+- [x] Observe failure against the current count only report.
+- [x] Add transparent quality rules and surface them in acquisition reports without treating source quality as verified business fit.
+- [x] Verify and commit S3-09.
