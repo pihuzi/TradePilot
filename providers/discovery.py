@@ -5,17 +5,11 @@ import xml.etree.ElementTree as ET
 
 from domain.common import url
 from domain.company_identity import normalize_country, normalize_domain, normalize_name
+from providers.discovery_contract import (DiscoveryProvider, DiscoveryProviderError,
+                                          create_provider, register_provider, validate_result)
 from providers.web import search_rss
 from services.core import candidate_add, row
 from task_runtime import now
-
-
-class DiscoveryProvider:
-    name = 'provider'
-    source_type = 'other'
-
-    def search(self, strategy: dict, limit: int) -> list[dict]:
-        raise NotImplementedError
 
 
 class DirectoryProvider(DiscoveryProvider):
@@ -25,10 +19,13 @@ class DirectoryProvider(DiscoveryProvider):
     def __init__(self, items):
         self.items = items
 
-    def search(self, strategy, limit):
+    def search(self, query, filters, limit):
         if not isinstance(self.items, list):
-            raise ValueError('Directory items must be an array')
-        return self.items[:limit]
+            raise DiscoveryProviderError('INVALID_INPUT', 'Directory items must be an array')
+        if any(not isinstance(item, dict) for item in self.items[:limit]):
+            raise DiscoveryProviderError('INVALID_RESULT', 'Directory item must be an object')
+        return [{**item, 'source_type': item.get('source_type', self.source_type)}
+                for item in self.items[:limit]]
 
 
 class SearchResultProvider(DirectoryProvider):
@@ -40,13 +37,14 @@ class BingSearchProvider(DiscoveryProvider):
     name = 'bing_rss'
     source_type = 'search'
 
-    def search(self, strategy, limit):
-        root = ET.fromstring(search_rss(strategy['query']))
+    def search(self, query, filters, limit):
+        root = ET.fromstring(search_rss(query))
         results = []
         for item in root.findall('.//item'):
             name, link = item.findtext('title'), item.findtext('link')
             if name and link:
-                results.append({'name': name, 'source_url': link,
+                results.append({'name': name, 'source_type': self.source_type,
+                                'source_url': link,
                                 'discovery_reason': item.findtext('description') or name})
             if len(results) >= limit:
                 break
@@ -81,30 +79,43 @@ def discover_from_providers(db, icp_id: int, providers: list[DiscoveryProvider],
     if not isinstance(limit, int) or not 1 <= limit <= 50:
         raise ValueError('limit 必须在 1 至 50 之间')
     candidates = {}
+    findings = []
     for provider in providers:
         if not isinstance(provider, DiscoveryProvider):
-            raise ValueError('Invalid discovery provider')
-        items = provider.search(strategy, limit)
+            raise DiscoveryProviderError('INVALID_PROVIDER', 'Invalid discovery provider')
+        try:
+            items = provider.search(strategy['query'], strategy, limit)
+        except DiscoveryProviderError:
+            raise
+        except (OSError, ValueError, ET.ParseError) as exc:
+            raise DiscoveryProviderError('PROVIDER_FAILURE',
+                                         f'{provider.name}: {exc}') from exc
         if not isinstance(items, list):
-            raise ValueError('Provider search must return an array')
+            raise DiscoveryProviderError('INVALID_RESULT', 'Provider search must return an array')
         for item in items[:limit]:
-            name = normalize_name(item.get('name'))
-            country = normalize_country(item.get('country'))
-            website = url(item['website']) if item.get('website') else None
-            source_url = url(item.get('source_url'))
-            reason = item.get('discovery_reason')
-            if not isinstance(reason, str) or not reason.strip():
-                raise ValueError('discovery_reason is required')
-            identifier = _existing_candidate(db, icp_id, name, country, website)
-            if identifier is None:
-                identifier = candidate_add(db, icp_id, {'name': name, 'country': country,
-                    'website': website, 'source_url': source_url,
-                    'source_excerpt': reason, 'industry': item.get('industry')})['candidate_id']
-            with db:
-                db.execute('''INSERT OR IGNORE INTO candidate_sources
-                    (candidate_id,provider,source_type,source_url,discovery_reason,discovered_at)
-                    VALUES(?,?,?,?,?,?)''', (identifier, provider.name, provider.source_type,
-                                             source_url, reason.strip(), now()))
-            candidates[identifier] = {'candidate_id': identifier, 'name': name,
-                                      'domain': normalize_domain(website) if website else None}
+            validate_result(provider, item)
+            findings.append((provider, item))
+    for provider, item in findings:
+        name = normalize_name(item.get('name'))
+        country = normalize_country(item.get('country'))
+        website = url(item['website']) if item.get('website') else None
+        source_url = url(item.get('source_url'))
+        reason = item['discovery_reason']
+        identifier = _existing_candidate(db, icp_id, name, country, website)
+        if identifier is None:
+            identifier = candidate_add(db, icp_id, {'name': name, 'country': country,
+                'website': website, 'source_url': source_url,
+                'source_excerpt': reason, 'industry': item.get('industry')})['candidate_id']
+        with db:
+            db.execute('''INSERT OR IGNORE INTO candidate_sources
+                (candidate_id,provider,source_type,source_url,discovery_reason,discovered_at)
+                VALUES(?,?,?,?,?,?)''', (identifier, provider.name, provider.source_type,
+                                         source_url, reason.strip(), now()))
+        candidates[identifier] = {'candidate_id': identifier, 'name': name,
+                                  'domain': normalize_domain(website) if website else None}
     return {'icp_id': icp_id, 'strategy': strategy, 'candidates': list(candidates.values())}
+
+
+register_provider('directory', lambda source: DirectoryProvider(source.get('items')))
+register_provider('search_results', lambda source: SearchResultProvider(source.get('items')))
+register_provider('bing_rss', lambda source: BingSearchProvider())
