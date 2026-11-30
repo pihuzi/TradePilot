@@ -43,7 +43,9 @@ python3 tradepilot.py --db tradepilot.db stats
 
 以上命令中的 ID 仅作示例，实际使用前读取上一步 JSON 输出。`search` 使用 Bing RSS 公开搜索（联网依赖，可能被封锁或返回零条），结果**仅为待核实搜索命中，写入候选表但不写入企业库**，标题、国家、行业和官网身份需人工核验后才能晋升；`discover` 输入来自用户/Agent 已核实的公开来源，不会自动搜索。`fetch` 仅抓取一个候选网站的有限 HTML 文本并存为未核验摘录，不自动认定采购需求。不能访问的页面报错，不会生成虚构证据。发现阶段不会发邮件。
 
-`icp-create` 的 JSON 输入至少需要 `supplier`、`product`、`application`、非空字符串数组 `countries`、`industries`、`roles`。每次创建新版本，批准前不能搜索/导入候选企业。候选企业需 `name`、`website` 和 `source_url`，按 ICP 与官网域名去重。证据需要 `claim`、`excerpt`、`source_url`；默认 `observed`、`unverified`，只有核验过的非发现证据才计入资格分。评分：国家 25、行业 25、核验业务证据最多 40、已核验官网额外 10。达到 60 分及至少一项已核验业务证据时进入人工审核，不自动通过资格；公开信号不证明采购意向。
+`icp-create` 的 JSON 输入至少需要 `supplier`、`product`、`application`、非空字符串数组 `countries`、`industries`、`roles`；可增加产品能力和必要、加分、排除条件。每次创建新版本，批准前不能启动发现。`candidate-add` 的候选至少需 `name` 和 `source_url`，官网可待核实；`discover-sources` 按 ICP 与官网域名或名称和国家保守合并，并保留各条来源。证据需要 `claim`、`excerpt`、`source_url`；默认 `observed`、`unverified`，只有核验过的非发现证据才计入资格分。当前评分：国家 25、行业 25、核验业务证据最多 40、已核验官网额外 10。达到 60 分及至少一项已核验业务证据时进入人工审核，不自动通过资格；公开信号不证明采购意向。
+
+S2 已增加五个业务 Skill 的统一 JSON 调用入口。`python3 tradepilot.py --db <数据库副本> skill-invoke <输入JSON文件>` 接收 [输入 Schema](skills/schemas/input.schema.json)，返回 [输出 Schema](skills/schemas/output.schema.json)；各 Skill 的 `templates/` 给出样例。新操作包括 `discover-sources`（Bing RSS、目录导入、已有搜索结果）、`research-site`（同域名多页面研究）、`reply-import`（导入授权邮箱取得的回复）和 `report-acquisition`（漏斗、来源质量及成本报告）。业务操作和参数见各 Skill 的 `SKILL.md`；`python3 -m skills.validate_structure` 可核查五个 Skill 的目录。执行记录保存 Skill 版本；旧记录的 `0.0.0` 表示历史版本未知。生成器 `python3 generate_skills.py` 默认只补缺失文件，显式 `--overwrite` 才替换已有内容。
 
 S1-01 已建立按域名去重的 `company_master` 企业主表。`discover` 返回的 `master_company_id` 是跨 ICP 稳定的企业主 ID；原有 `company_id` 仍是 `companies` 表中按 ICP 保存的业务记录 ID，供现有 CLI、聊天、审批与触达流程使用。旧库首次连接时自动备份并迁移；操作和回滚方式见 [S1-01 迁移说明](doc/S1-01-企业主数据迁移.md)。
 
@@ -69,10 +71,10 @@ python3 tradepilot.py --db tradepilot.db feedback 1 unsubscribe --note '要求�
 python3 tradepilot.py --db tradepilot.db enrich-authorize 1 Vendor contact --cost 1 --budget 5 --reviewer '审批人'
 ```
 
-`send` 只有在人工资格、联系人邮箱人工核验及草稿审批、配置 SMTP 后才实际发送；支持 `SMTP_HOST`、`SMTP_PORT`（默认 465/TLS）、`SMTP_FROM`、可选 `SMTP_USER` 和 `SMTP_PASSWORD`。环境变量 `TRADEPILOT_STOP=1` 是全局停止开关。退订、拒绝、退信禁止再次触达。SMTP 接受不代表送达；本版本没有自动收件箱读取，`feedback` 用于人工登记事件。`enrich-authorize` 只检查门槛、预算并记授权日志，**未集成付费供应商，也不会实际付费**。不得把 `--reviewer` 参数当成身份认证，生产部署必须由宿主系统实施授权与审计。联系人身份/邮箱即使有来源也默认未核验；邮件正文由人工提供，不由规则引擎臆造。
+`send` 只有在人工资格、联系人邮箱人工核验及草稿审批、配置 SMTP 后才实际发送；支持 `SMTP_HOST`、`SMTP_PORT`（默认 465/TLS）、`SMTP_FROM`、可选 `SMTP_USER` 和 `SMTP_PASSWORD`。环境变量 `TRADEPILOT_STOP=1` 是全局停止开关。退订、拒绝、退信禁止再次触达。SMTP 接受不代表送达；本版本没有自动收件箱读取，`reply-import` 可导入授权邮箱取得的回复并生成待人工处理任务，`feedback` 仍可登记事件。`enrich-authorize` 只检查门槛、预算并记授权日志，**未集成付费供应商，也不会实际付费**。不得把 `--reviewer` 参数当成身份认证，生产部署必须由宿主系统实施授权与审计。联系人身份/邮箱即使有来源也默认未核验；邮件正文由人工提供，不由规则引擎臆造。
 
 `stats` 的 `qualified` 为人工通过的企业数、`sent` 为 SMTP 接受次数、`positive_replies` 为登记的正向回复事件数、`opportunities` 为发生机会事件的去重企业数，`reply_rate=positive_replies/sent`（分母为零时为 null）。报告不自动更改 ICP。SQLite 文件包含个人数据，不应提交到版本库。
 
 ## 当前边界
 
-这是可运行的本地试点实现，不是完整商业化产品：搜索只接 Bing RSS 与单页 HTML，缺少多源目录/贸易数据适配、PDF 解析、联系人验证、真实邮件收件箱集成、调度、身份鉴权与法规评估。联网源质量、站点条款和目标市场营销合规须由部署方评估。导出可重定向 CLI JSON 到文件，Markdown 研究结论由主控 Agent 依据结构化证据撰写；请勿将推断写成已证实事实。
+这是可运行的本地试点实现：在线搜索仍依赖 Bing RSS；目录和已取得的搜索结果可离线导入，尚无贸易数据 Provider。官网研究支持同域名有限多页面，关键文本仍需人工核验。尚无 PDF 解析、技术邮箱投递验证、实时 IMAP/API 收件同步、调度、身份鉴权与法规评估。联网源质量、站点条款和目标市场营销合规须由部署方评估。导出可重定向 CLI JSON 到文件，Markdown 研究结论由主控 Agent 依据结构化证据撰写；请勿将推断写成已证实事实。
