@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 
 import tradepilot as tp
+from task_runtime import begin_task, finish_task
 
 STAGES = ('profile', 'approval', 'discovery', 'research', 'outreach', 'export', 'done')
 LABELS = ('产品与目标市场', '确认 ICP', '发现候选企业', '逐家研究与资格审核', '触达草稿（可选）', '交付报告', '已完成')
@@ -276,7 +277,7 @@ def export(db, run, folder, *, persist=True):
     return target
 
 
-def run(db, *, new=False, run_id=None, output='outputs'):
+def _run(db, *, new=False, run_id=None, output='outputs'):
     if new and run_id is not None:
         raise ValueError('不能同时指定新建和已有轮次')
     session = create(db) if new else resume(db, run_id)
@@ -305,4 +306,17 @@ def run(db, *, new=False, run_id=None, output='outputs'):
             break
     if session['stage'] == 'done':
         print(f'流程完成。报告目录：{session["state"]["output_dir"]}；邮件未由向导发送。')
+    return session
+
+
+def run(db, *, new=False, run_id=None, output='outputs'):
+    task_id = begin_task(db, 'wizard.run')
+    try:
+        session = _run(db, new=new, run_id=run_id, output=output)
+    except Exception:
+        db.rollback()
+        finish_task(db, task_id, 'failed')
+        raise
+    finish_task(db, task_id, 'completed')
+    session['task_id'] = task_id
     return session

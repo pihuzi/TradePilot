@@ -8,6 +8,7 @@ from pathlib import Path
 
 import tradepilot as tp
 import wizard
+from task_runtime import begin_task, finish_task
 
 QUESTIONS = {
     'supplier': '你公司的名称是什么？',
@@ -103,7 +104,7 @@ def complete(db, run, output):
     return f'报告已生成：{folder}。没有自动发信。'
 
 
-def step(db, conversation, payload, output='outputs'):
+def _step(db, conversation, payload, output='outputs'):
     if not isinstance(conversation, str) or not conversation.strip():
         raise ValueError('需要非空的 Studio 会话标识；不同用户不要复用同一标识')
     if not isinstance(payload, dict):
@@ -246,6 +247,19 @@ def step(db, conversation, payload, output='outputs'):
         notice = '此轮已完成。发送「开始开发客户」可以新建一轮。'
     store(db, run)
     return answer(run, {'notice': notice, 'output_dir': state.get('output_dir')})
+
+
+def step(db, conversation, payload, output='outputs'):
+    task_id = begin_task(db, 'chat.step')
+    try:
+        result = _step(db, conversation, payload, output)
+    except Exception:
+        db.rollback()
+        finish_task(db, task_id, 'failed')
+        raise
+    finish_task(db, task_id, 'completed')
+    result['task_id'] = task_id
+    return result
 
 
 def main():
