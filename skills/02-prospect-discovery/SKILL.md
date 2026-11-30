@@ -18,7 +18,7 @@ description: Use when 已批准 ICP 与公开候选来源. 记录有来源的候
 来源缺失或 ICP 未批准时停止；不触达。
 
 ## 多来源输入
-`data.operation=discover-sources`，`data.icp_id` 为已审批 ICP，`data.sources` 是非空数组。来源类型支持 `bing_rss`、`directory` 和 `search_results`；后两者提供 `items[]`。每项含 `name`、`source_url`、`discovery_reason`，可含 `website`、`country`、`industry`。输出 `strategy` 与去重后的 `candidates[]`；`candidate_sources` 保存每条来源。`bing_rss` 需要可用网络，目录和已取得的搜索结果可离线运行。
+`data.operation=discover-sources`，`data.icp_id` 为已审批 ICP，`data.sources` 是非空数组。来源类型支持 `bing_rss`、`directory` 和 `search_results`；后两者提供 `items[]`。目录可设置 `directory_kind` 为 `directory`、`association` 或 `exhibition`。每项含 `name`、`source_url`、`discovery_reason`，可含 `website`、`country`、`industry`。目录记录按 ICP 中已知国家和行业筛选，缺失的字段仍保持未知。输出 `strategy` 与去重后的 `candidates[]`；`candidate_sources` 保存每条来源。`bing_rss` 需要可用网络，目录和已取得的搜索结果可离线运行。
 
 ## 接口
 主控调用 `python3 tradepilot.py --db <数据库路径> skill-invoke <输入JSON文件>`；`data.operation` 必须属于本 Skill。调用失败时检查 `error.code` 和已记录的任务状态。

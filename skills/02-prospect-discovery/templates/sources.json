@@ -5,6 +5,7 @@
   "sources": [
     {
       "type": "directory",
+      "directory_kind": "association",
       "items": [
         {
           "name": "Example GmbH",

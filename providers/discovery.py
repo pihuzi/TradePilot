@@ -7,31 +7,19 @@ from domain.common import url
 from domain.company_identity import normalize_country, normalize_domain, normalize_name
 from providers.discovery_contract import (DiscoveryProvider, DiscoveryProviderError,
                                           create_provider, register_provider, validate_result)
+from providers.directory import DirectoryProvider
 from providers.web import search_rss
 from providers.search import build_search_queries
 from services.core import candidate_add, row
 from task_runtime import now
 
 
-class DirectoryProvider(DiscoveryProvider):
-    name = 'directory_import'
-    source_type = 'directory'
+class SearchResultProvider(DirectoryProvider):
+    source_type = 'search'
 
     def __init__(self, items):
-        self.items = items
-
-    def search(self, query, filters, limit):
-        if not isinstance(self.items, list):
-            raise DiscoveryProviderError('INVALID_INPUT', 'Directory items must be an array')
-        if any(not isinstance(item, dict) for item in self.items[:limit]):
-            raise DiscoveryProviderError('INVALID_RESULT', 'Directory item must be an object')
-        return [{**item, 'source_type': item.get('source_type', self.source_type)}
-                for item in self.items[:limit]]
-
-
-class SearchResultProvider(DirectoryProvider):
-    name = 'search_results'
-    source_type = 'search'
+        super().__init__(items)
+        self.name = 'search_results'
 
 
 class BingSearchProvider(DiscoveryProvider):
@@ -126,6 +114,7 @@ def discover_from_providers(db, icp_id: int, providers: list[DiscoveryProvider],
     return {'icp_id': icp_id, 'strategy': strategy, 'candidates': list(candidates.values())}
 
 
-register_provider('directory', lambda source: DirectoryProvider(source.get('items')))
+register_provider('directory', lambda source: DirectoryProvider(
+    source.get('items'), source.get('directory_kind', 'directory')))
 register_provider('search_results', lambda source: SearchResultProvider(source.get('items')))
 register_provider('bing_rss', lambda source: BingSearchProvider())

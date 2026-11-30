@@ -48,10 +48,10 @@
 
 **Interface:** `DirectoryProvider.search(query, filters, limit)` accepts imported directory, association and exhibition records with explicit source type and source URL.
 
-- [ ] Test valid records, invalid source URL and filter/limit behavior.
-- [ ] Confirm the test fails against the current unfiltered import adapter.
-- [ ] Implement import validation and bounded filtering; preserve original directory provenance.
-- [ ] Verify and commit S3-03.
+- [x] Test valid records, invalid source URL and filter/limit behavior.
+- [x] Confirm the test fails against the current unfiltered import adapter.
+- [x] Implement import validation and bounded filtering; preserve original directory provenance.
+- [x] Verify and commit S3-03.
 
 ### S3-04 Signal Provider
 
