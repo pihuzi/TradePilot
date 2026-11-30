@@ -61,3 +61,38 @@ def upgrade(db, path, *, existing):
         if current != target:
             raise RuntimeError(f'迁移 {slug} 未设置预期版本 {target}，实际为 {current}')
     return current
+
+
+SCHEMA = '''
+PRAGMA foreign_keys=ON;
+CREATE TABLE IF NOT EXISTS suppliers(id INTEGER PRIMARY KEY, name TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS icp_profiles(id INTEGER PRIMARY KEY, supplier_id INTEGER NOT NULL REFERENCES suppliers(id), version INTEGER NOT NULL, data TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'draft', created_at TEXT NOT NULL, UNIQUE(supplier_id,version));
+CREATE TABLE IF NOT EXISTS companies(id INTEGER PRIMARY KEY, icp_id INTEGER NOT NULL REFERENCES icp_profiles(id), name TEXT NOT NULL, country TEXT, website TEXT NOT NULL, domain TEXT NOT NULL, industry TEXT, description TEXT, status TEXT NOT NULL DEFAULT 'discovered', score INTEGER, created_at TEXT NOT NULL, UNIQUE(icp_id,domain));
+CREATE TABLE IF NOT EXISTS evidence_records(id INTEGER PRIMARY KEY, company_id INTEGER NOT NULL REFERENCES companies(id), claim TEXT NOT NULL, excerpt TEXT NOT NULL, source_url TEXT NOT NULL, source_type TEXT NOT NULL, published_at TEXT, collected_at TEXT NOT NULL, status TEXT NOT NULL, confidence TEXT NOT NULL, verification TEXT NOT NULL, UNIQUE(company_id,source_url,excerpt));
+CREATE TABLE IF NOT EXISTS contacts(id INTEGER PRIMARY KEY, company_id INTEGER NOT NULL REFERENCES companies(id), name TEXT, job_title TEXT NOT NULL, email TEXT, source_url TEXT NOT NULL, verification TEXT NOT NULL DEFAULT 'unverified', do_not_contact INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS qualification_records(id INTEGER PRIMARY KEY, company_id INTEGER NOT NULL REFERENCES companies(id), score INTEGER NOT NULL, rationale TEXT NOT NULL, decision TEXT NOT NULL, reviewer TEXT, created_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS outreach_drafts(id INTEGER PRIMARY KEY, company_id INTEGER NOT NULL REFERENCES companies(id), contact_id INTEGER NOT NULL REFERENCES contacts(id), subject TEXT NOT NULL, body TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'pending', created_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS approval_records(id INTEGER PRIMARY KEY, object_type TEXT NOT NULL, object_id INTEGER NOT NULL, decision TEXT NOT NULL, reviewer TEXT NOT NULL, created_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS email_activities(id INTEGER PRIMARY KEY, draft_id INTEGER NOT NULL REFERENCES outreach_drafts(id), status TEXT NOT NULL, detail TEXT, created_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS followup_tasks(id INTEGER PRIMARY KEY, company_id INTEGER NOT NULL REFERENCES companies(id), note TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'pending', created_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS conversion_events(id INTEGER PRIMARY KEY, company_id INTEGER NOT NULL REFERENCES companies(id), event TEXT NOT NULL, note TEXT, created_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS data_source_logs(id INTEGER PRIMARY KEY, company_id INTEGER REFERENCES companies(id), provider TEXT NOT NULL, operation TEXT NOT NULL, cost REAL NOT NULL, result TEXT NOT NULL, created_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS cost_records(id INTEGER PRIMARY KEY, company_id INTEGER REFERENCES companies(id), provider TEXT NOT NULL, amount REAL NOT NULL, created_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS system_feedback(id INTEGER PRIMARY KEY, company_id INTEGER REFERENCES companies(id), note TEXT NOT NULL, created_at TEXT NOT NULL);
+'''
+
+
+def connect(path):
+    db = sqlite3.connect(path)
+    try:
+        db.row_factory = sqlite3.Row
+        db.execute('PRAGMA foreign_keys=ON')
+        check_compatibility(db)
+        had_companies = bool(db.execute('PRAGMA table_info(companies)').fetchall())
+        backup_before_bootstrap(db, path, existing=had_companies)
+        db.executescript(SCHEMA)
+        upgrade(db, path, existing=had_companies)
+        return db
+    except Exception:
+        db.close()
+        raise
