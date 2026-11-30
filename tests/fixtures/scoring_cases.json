@@ -1,0 +1,57 @@
+[
+  {
+    "name": "No business evidence",
+    "evidence": [],
+    "expected": {"icp_match_score": 0, "evidence_confidence": 0},
+    "expected_status": "pending_verification"
+  },
+  {
+    "name": "Single product source",
+    "evidence": [{
+      "claim": "Makes Industrial belt", "excerpt": "Industrial belt catalog",
+      "related_icp_criteria": [{"key": "product", "value": "Industrial belt"}]
+    }],
+    "expected": {"icp_match_score": 28, "evidence_confidence": 50},
+    "expected_status": "pending_verification"
+  },
+  {
+    "name": "Product application and procurement",
+    "evidence": [
+      {
+        "claim": "Industrial belt for conveying", "excerpt": "Industrial belt conveying range",
+        "related_icp_criteria": [
+          {"key": "product", "value": "Industrial belt"},
+          {"key": "application", "value": "Conveying"}
+        ]
+      },
+      {
+        "claim": "Buyer handles sourcing", "excerpt": "Buyer sourcing desk",
+        "source_url": "https://partner.example.net/procurement",
+        "evidence_category": "procurement",
+        "related_icp_criteria": [{"key": "roles", "value": "Buyer"}]
+      }
+    ],
+    "expected": {"icp_match_score": 78, "evidence_confidence": 100},
+    "expected_status": "qualified"
+  },
+  {
+    "name": "Reviewed product contradiction",
+    "evidence": [{
+      "claim": "No longer makes Industrial belt", "excerpt": "Belt production ended",
+      "status": "contradicted",
+      "related_icp_criteria": [{"key": "product", "value": "Industrial belt"}]
+    }],
+    "expected": {"icp_match_score": 0, "evidence_confidence": 50},
+    "expected_status": "unqualified"
+  },
+  {
+    "name": "Stale catalog",
+    "evidence": [{
+      "claim": "Makes Industrial belt", "excerpt": "Industrial belt catalog from 2020",
+      "published_at": "2020-01-01T00:00:00Z",
+      "related_icp_criteria": [{"key": "product", "value": "Industrial belt"}]
+    }],
+    "expected": {"icp_match_score": 28, "evidence_confidence": 20},
+    "expected_status": "pending_verification"
+  }
+]
