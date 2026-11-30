@@ -9,6 +9,7 @@ from domain.common import fail
 from services.core import *
 from task_runtime import begin_task, finish_task
 from skill_runtime import CLI_SKILLS, begin_skill, finish_skill
+from skills.invoke import invoke_skill, SkillInvocationError
 from call_costs import task_cost
 from config.settings import load_settings
 
@@ -59,6 +60,7 @@ def main():
     p = sub.add_parser('report'); p.add_argument('company_id', type=int)
     sub.add_parser('stats')
     p = sub.add_parser('task-cost'); p.add_argument('task_id')
+    p = sub.add_parser('skill-invoke', help='执行统一 JSON Skill 调用'); p.add_argument('file')
     args = parser.parse_args()
     task_id = None
     skill_run_id = None
@@ -70,6 +72,17 @@ def main():
                     fail('交互引导请使用原轮次恢复，不使用任务重试参数')
                 from wizard import run
                 run(db, new=args.new, run_id=args.run_id, output=args.output)
+                return
+            if cmd == 'skill-invoke':
+                try:
+                    result = invoke_skill(db, load(args.file))
+                except SkillInvocationError as exc:
+                    result = {'status': 'failed', 'error': {'code': exc.code, 'message': str(exc)}}
+                except (ValueError, OSError) as exc:
+                    result = {'status': 'failed', 'error': {'code': 'INVALID_INPUT', 'message': str(exc)}}
+                dump(result)
+                if result['status'] == 'failed':
+                    sys.exit(1)
                 return
             if cmd == 'send' and args.retry_of:
                 fail('邮件发送重试需要先确认投递状态和幂等键')

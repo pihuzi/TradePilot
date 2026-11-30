@@ -15,7 +15,7 @@ def now():
     return datetime.now(timezone.utc).isoformat()
 
 
-def begin_task(db, task_type, retry_of_task_id=None):
+def begin_task(db, task_type, retry_of_task_id=None, task_id=None):
     retry_count = 0
     if retry_of_task_id is not None:
         previous = db.execute('''SELECT task_type,status,retry_count FROM task_runs
@@ -23,7 +23,7 @@ def begin_task(db, task_type, retry_of_task_id=None):
         if previous is None or previous['task_type'] != task_type or previous['status'] != 'failed':
             raise ValueError('只能重试同类型的失败任务')
         retry_count = previous['retry_count'] + 1
-    task_id = str(uuid4())
+    task_id = task_id or str(uuid4())
     with db:
         db.execute('''INSERT INTO task_runs(task_id,task_type,status,created_at,
             retry_count,retry_of_task_id)

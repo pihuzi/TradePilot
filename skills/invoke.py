@@ -1,0 +1,112 @@
+"""Uniform business Skill invocation entry point for the main Agent."""
+
+import sqlite3
+
+from services import core
+from skill_runtime import CLI_SKILLS, begin_skill, finish_skill
+from skills.io_contract import SCHEMA_VERSION, validate_envelope
+from task_runtime import begin_task, finish_task, now
+
+
+class SkillInvocationError(ValueError):
+    def __init__(self, code: str, message: str):
+        super().__init__(message)
+        self.code = code
+
+
+def _execute(db, operation: str, data: dict):
+    """Map the shared operation names to existing Core services."""
+    if operation == 'icp-create':
+        return core.icp_create(db, data['profile'])
+    if operation == 'icp-approve':
+        return core.approve_icp(db, data['id'], data['reviewer'])
+    if operation == 'discover':
+        return core.discover(db, data['icp_id'], data['candidates'])
+    if operation == 'candidate-add':
+        return core.candidate_add(db, data['icp_id'], data['candidate'])
+    if operation == 'candidate-list':
+        core.row(db, 'SELECT id FROM icp_profiles WHERE id=?', (data['icp_id'],))
+        return [dict(row) for row in db.execute(
+            'SELECT * FROM prospect_candidates WHERE icp_id=? ORDER BY id', (data['icp_id'],))]
+    if operation == 'candidate-promote':
+        return core.candidate_promote(db, data['candidate_id'], data['verified_data'], data['reviewer'])
+    if operation == 'search':
+        return core.search_candidates(db, data['icp_id'], data.get('limit', 10))
+    if operation == 'fetch':
+        return core.fetch_company(db, data['company_id'])
+    if operation == 'evidence-add':
+        core.row(db, 'SELECT id FROM companies WHERE id=?', (data['company_id'],))
+        return core.add_evidence(db, data['company_id'], data['evidence'])
+    if operation == 'evidence-list':
+        return core.list_evidence(db, data['company_id'], data.get('category'))
+    if operation == 'evidence-verify':
+        return core.verify_evidence(db, data['id'], data['reviewer'])
+    if operation == 'assess':
+        return core.assess(db, data['company_id'])
+    if operation == 'qualify':
+        return core.qualify(db, data['company_id'], data['reviewer'], data['decision'])
+    if operation == 'report':
+        return core.report(db, data['company_id'])
+    if operation == 'contact-add':
+        return core.contact(db, data['company_id'], data['contact'])
+    if operation == 'contact-verify':
+        return core.verify_contact(db, data['id'], data['reviewer'])
+    if operation == 'draft':
+        draft = data['draft']
+        return core.draft(db, data['company_id'], data['contact_id'], draft.get('subject'), draft.get('body'))
+    if operation == 'draft-approve':
+        return core.approve_draft(db, data['id'], data['reviewer'])
+    if operation == 'send':
+        return core.send(db, data['id'], data.get('daily_limit', 20))
+    if operation == 'feedback':
+        return core.feedback(db, data['company_id'], data['event'], data.get('note', ''))
+    if operation == 'enrich-authorize':
+        return core.enrichment(db, data['company_id'], data['provider'], data['provider_operation'],
+                               data['cost'], data['budget'], data['reviewer'])
+    if operation == 'stats':
+        return core.stats(db)
+    if operation == 'task-cost':
+        from call_costs import task_cost
+        return task_cost(db, data['target_task_id'])
+    raise SkillInvocationError('UNKNOWN_OPERATION', f'Unsupported Skill operation: {operation}')
+
+
+def _references(result):
+    if not isinstance(result, dict):
+        return []
+    return [{'type': key.removesuffix('_id'), 'id': str(result[key])}
+            for key in ('icp_id', 'candidate_id', 'company_id', 'evidence_id', 'contact_id', 'draft_id')
+            if result.get(key) is not None]
+
+
+def invoke_skill(db, request: dict) -> dict:
+    """Validate, execute, audit and return a standard JSON output envelope."""
+    errors = validate_envelope(request, 'input')
+    if errors:
+        raise SkillInvocationError('INVALID_INPUT', '; '.join(errors))
+    data = request['data']
+    operation = data.get('operation')
+    if not isinstance(operation, str) or operation not in CLI_SKILLS:
+        raise SkillInvocationError('UNKNOWN_OPERATION', 'Unknown or missing operation')
+    if CLI_SKILLS[operation] != request['skill_name']:
+        raise SkillInvocationError('SKILL_MISMATCH', 'Operation belongs to another Skill')
+    if db.execute('SELECT 1 FROM task_runs WHERE task_id=?', (request['task_id'],)).fetchone():
+        raise SkillInvocationError('DUPLICATE_TASK_ID', 'task_id already exists')
+    task_id = begin_task(db, f'skill.{operation}', task_id=request['task_id'])
+    skill_run_id = begin_skill(db, task_id, request['skill_name'], request)
+    output = {'schema_version': SCHEMA_VERSION, 'task_id': task_id,
+              'skill_name': request['skill_name'], 'status': 'completed',
+              'created_at': now().replace('+00:00', 'Z'), 'data': {},
+              'references': [], 'error': None}
+    try:
+        result = _execute(db, operation, data)
+        output['data'] = result if isinstance(result, dict) else {'items': result}
+        output['references'] = _references(result)
+        finish_skill(db, skill_run_id, 'completed', output)
+        finish_task(db, task_id, 'completed')
+    except (ValueError, KeyError, OSError, sqlite3.Error) as exc:
+        output['status'] = 'failed'
+        output['error'] = {'code': 'BUSINESS_RULE_ERROR', 'message': str(exc)}
+        finish_skill(db, skill_run_id, 'failed', output)
+        finish_task(db, task_id, 'failed', exc)
+    return output
