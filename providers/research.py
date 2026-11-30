@@ -7,17 +7,8 @@ import urllib.request
 from domain.common import public_url
 from providers.web import NoRedirect
 from providers.page_discovery import discover_pages
+from providers.page_classifier import classify_page
 from services import core
-
-PAGE_RULES = (
-    (('product', 'solution'), 'product'),
-    (('application', 'industr', 'market'), 'industry'),
-    (('manufactur', 'process', 'facility'), 'process'),
-    (('equipment', 'machine'), 'equipment'),
-    (('procurement', 'supplier'), 'procurement'),
-    (('career', 'job'), 'hiring'),
-)
-
 
 class PageContent(HTMLParser):
     def __init__(self):
@@ -50,14 +41,6 @@ def fetch_research_page(url):
         return response.read(500_000).decode('utf-8', errors='replace')
 
 
-def _category(url):
-    path = urllib.parse.urlsplit(url).path.casefold()
-    for terms, category in PAGE_RULES:
-        if any(term in path for term in terms):
-            return category
-    return 'other'
-
-
 def research_website(db, company_id, *, fetcher=None, max_pages=6):
     if not isinstance(max_pages, int) or not 1 <= max_pages <= 10:
         raise ValueError('max_pages 必须在 1 至 10 之间')
@@ -72,8 +55,10 @@ def research_website(db, company_id, *, fetcher=None, max_pages=6):
         parsed = PageContent()
         parsed.feed(html)
         excerpt = re.sub(r'\s+', ' ', ' '.join(parsed.text)).strip()[:500]
-        category = _category(current)
-        page = {'url': current, 'category': category, 'excerpt': excerpt}
+        classification = classify_page(current, html)
+        category = classification['evidence_category']
+        page = {'url': current, 'category': category,
+                'page_type': classification['page_type'], 'excerpt': excerpt}
         pages.append(page)
         if category != 'other' and excerpt:
             with db:
