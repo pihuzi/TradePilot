@@ -9,13 +9,17 @@ description: Use when 企业、证据、触达和转化事件. 统计有明确�
 企业、证据、触达和转化事件。
 
 ## 执行流程
-1. 确认输入字段和数据来源；调用项目根目录 `python3 tradepilot.py --help` 检查接口。
-2. 使用 `python3 tradepilot.py --db tradepilot.db report --help` 开始；按任务需要执行 `stats` 和其他命令。
-3. 保存 JSON 结果和企业/ICP ID，提供原始证据 URL 与下一步；未核验事实不得写成采购意向。
-4. 人工确认审批节点；禁止把 CLI 参数 `--reviewer` 当作真实身份认证，生产环境应由宿主系统授权并审计。
+1. 选择全局或指定 ICP 版本，调用 `report-acquisition` 查询候选、发现、研究、合格、触达、回复和商机数据。
+2. 核对各阶段分母与转化率；没有真实事件或阶段数据不一致时显示未知，不编造转化率。
+3. 比较带来源记录的 Provider 候选数、晋升数和合格数；把未记录来源的历史候选单独说明。
+4. 汇总已知美元费用、其他币种费用和未知价格调用；只在全局口径计算每个合格客户的已知成本。
+5. 基于真实触达与回复提出待人工审核的 ICP 建议；不自动修改已批准版本。
 
 ## 停止条件
 样本不足时仅提出待审建议，不将候选数当有效客户数。
+
+## 分析输入与输出
+`data.operation=report-acquisition` 可附 `data.icp_id`。输出含 `funnel`、`conversion_rates`、`source_quality`、`cost`、`icp_suggestions`。来源质量只包含有 `candidate_sources` 的候选；费用口径为全局，未知价格调用单独计数。建议均标记 `pending_review`，由人审核下一版 ICP。
 
 ## 接口
 主控调用 `python3 tradepilot.py --db <数据库路径> skill-invoke <输入JSON文件>`；`data.operation` 必须属于本 Skill。调用失败时检查 `error.code` 和已记录的任务状态。

@@ -91,6 +91,9 @@ def _execute(db, operation: str, data: dict):
                                data['cost'], data['budget'], data['reviewer'])
     if operation == 'stats':
         return core.stats(db)
+    if operation == 'report-acquisition':
+        from services.intelligence import acquisition_report
+        return acquisition_report(db, data.get('icp_id'))
     if operation == 'task-cost':
         from call_costs import task_cost
         return task_cost(db, data['target_task_id'])
