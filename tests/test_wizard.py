@@ -31,8 +31,8 @@ class GuidedRun(unittest.TestCase):
     def test_full_guided_delivery(self):
         values = ['无', 'Factory', 'Industrial belt', 'Conveying', 'Germany', 'Machinery', 'Procurement',
                   'y', 'Alice', 'n', 'y', '2', str(self.base / 'candidates.json'),
-                  'n', 'y', 'Website shows conveyors', 'We make conveyors',
-                  'https://example.org/products', 'official_website', 'n',
+                  'n', 'y', 'Website shows belt manufacturing', 'We manufacture industrial belts for conveying',
+                  'https://example.org/products', 'official_website', 'product,application,company_types', 'n',
                   'y', 'Alice', 'y', 'Alice', 'n']
         with self.answers(values):
             session = wizard.run(self.db, output=self.base / 'output')

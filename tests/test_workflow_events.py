@@ -30,8 +30,11 @@ class WorkflowEvents(unittest.TestCase):
                 'source_url': 'https://example.org/about', 'country': 'Germany',
                 'industry': 'Machinery'}])[0]['company_id']
             evidence = tp.add_evidence(db, company, {'claim': 'Product',
-                'excerpt': 'Industrial belts', 'source_url': 'https://example.org/products',
-                'source_type': 'official_website'})
+                'excerpt': 'We manufacture belts for conveying', 'source_url': 'https://example.org/products',
+                'source_type': 'official_website', 'related_icp_criteria': [
+                    {'key': 'product', 'value': 'Belt'},
+                    {'key': 'application', 'value': 'Conveying'},
+                    {'key': 'company_types', 'value': 'manufacturer'}]})
             tp.verify_evidence(db, evidence['evidence_id'], 'Alice')
             tp.verify_evidence(db, evidence['evidence_id'], 'Alice')
             tp.assess(db, company)

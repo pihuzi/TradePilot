@@ -71,7 +71,8 @@ def calculate_scores(db, company_id: int, rules_path=None, *, as_of=None) -> dic
 
     dimensions = {
         'product_business_match': match('product', [icp.get('product')]),
-        'company_type_match': [],
+        'company_type_match': match('company_types', icp.get('company_types',
+                                                             ['manufacturer'])),
         'application_match': match('application', [icp.get('application')]),
         'demand_signal': [item['id'] for item in verified if item['evidence_category']
                           in ('procurement', 'equipment', 'hiring')],
@@ -79,7 +80,8 @@ def calculate_scores(db, company_id: int, rules_path=None, *, as_of=None) -> dic
     }
     negative_dimensions = {
         'product_business_match': ('product', [icp.get('product')]),
-        'company_type_match': ('company_type', []),
+        'company_type_match': ('company_types', icp.get('company_types',
+                                                       ['manufacturer'])),
         'application_match': ('application', [icp.get('application')]),
         'demand_signal': ('demand_signal', []),
         'procurement_role': ('roles', icp.get('roles', [])),

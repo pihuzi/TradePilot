@@ -198,6 +198,18 @@ def research(db, run):
             item = {'claim': ask('证据陈述（仅写来源直接展示的内容）'),
                     'excerpt': ask('来源原文摘录'), 'source_url': ask('原始来源 URL'),
                     'source_type': ask('来源类型，例如 official_website / hiring')}
+            criteria = ask('该原文明确支持哪些 ICP 条件？输入 product、application、company_types，逗号分隔；没有则留空').strip()
+            if criteria:
+                profile = json.loads(tp.row(db, 'SELECT data FROM icp_profiles WHERE id=?',
+                                            (company['icp_id'],))['data'])
+                allowed = {'product': profile['product'],
+                           'application': profile['application'],
+                           'company_types': profile.get('company_types', ['manufacturer'])[0]}
+                keys = [key.strip() for key in criteria.split(',')]
+                if len(keys) != len(set(keys)) or any(key not in allowed for key in keys):
+                    raise ValueError('ICP 条件只能选择 product、application、company_types，且不能重复')
+                item['related_icp_criteria'] = [
+                    {'key': key, 'value': allowed[key]} for key in keys]
             tp.add_evidence(db, cid, item)
             db.commit()
         evidence = db.execute("SELECT id,claim,excerpt,source_url,source_type FROM evidence_records WHERE company_id=? AND status='observed' AND verification='unverified' AND source_type!='discovery' ORDER BY id", (cid,)).fetchall()

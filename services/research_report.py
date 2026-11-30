@@ -50,7 +50,8 @@ def research_report(db, company_id: int, rules_path=None) -> dict:
         unknowns.append('尚无人工核验的业务证据')
     if qualification is None:
         unknowns.append('尚未执行资格评估')
-    next_step = ('可准备人工审查的触达草稿' if company['status'] == 'qualified' else
+    next_step = ('保留人工拒绝记录；如需重审请人工处理' if company['status'] == 'rejected' else
+                 '可准备人工审查的触达草稿' if company['status'] == 'qualified' else
                  '人工审核资格' if company['status'] == 'pending_review' else
                  '补充并人工核验业务证据')
     return {'company': {'company_id': company['id'], 'name': company['name'],

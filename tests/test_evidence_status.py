@@ -46,7 +46,9 @@ class EvidenceStatus(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     tp.verify_evidence(db, evidence[status]['evidence_id'], 'Alice')
             tp.verify_evidence(db, evidence['observed']['evidence_id'], 'Alice')
-            self.assertEqual(tp.assess(db, cid)['score'], 80)
+            assessment = tp.assess(db, cid)
+            self.assertEqual(assessment['score'], 0)
+            self.assertEqual(assessment['evidence_confidence'], 50)
             self.assertEqual(tp.add_evidence(db, cid, {**item, 'status': 'observed'})['evidence_id'],
                              evidence['observed']['evidence_id'])
 

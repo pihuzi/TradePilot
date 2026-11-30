@@ -64,9 +64,9 @@ def validate_criteria(db, company_id, criteria):
         if not isinstance(criterion, dict) or set(criterion) != {'key', 'value'}:
             raise ValueError('ICP 条件需要 key 和 value')
         key, value = criterion['key'], criterion['value']
-        if key not in ('product', 'application', 'countries', 'industries', 'roles') or not isinstance(value, str) or not value.strip():
+        if key not in ('product', 'application', 'countries', 'industries', 'roles', 'company_types') or not isinstance(value, str) or not value.strip():
             raise ValueError('无效 ICP 条件')
-        allowed = profile.get(key)
+        allowed = profile.get(key, ['manufacturer'] if key == 'company_types' else None)
         allowed_values = allowed if isinstance(allowed, list) else [allowed]
         if value.casefold() not in [candidate.casefold() for candidate in allowed_values if isinstance(candidate, str)]:
             raise ValueError('ICP 中不存在该匹配条件')

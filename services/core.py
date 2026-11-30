@@ -271,35 +271,45 @@ def search_candidates(db, icp_id, limit):
 def assess(db, company_id, rules_path=None):
     from services.scoring import calculate_scores
     company = row(db, 'SELECT * FROM companies WHERE id=?', (company_id,))
-    icp = json.loads(row(db, 'SELECT data FROM icp_profiles WHERE id=?', (company['icp_id'],))['data'])
     evidence = db.execute('SELECT * FROM evidence_records WHERE company_id=? ORDER BY id', (company_id,)).fetchall()
-    country = bool(company['country'] and normalize_country(company['country']).casefold()
-                   in [normalize_country(x).casefold() for x in icp['countries']])
-    industry = bool(company['industry'] and company['industry'].casefold() in [x.casefold() for x in icp['industries']])
     verified_all = [e for e in evidence if e['status'] == 'observed' and e['verification'] == 'verified' and e['source_type'] != 'discovery']
     verified = list({e['content_hash'] or e['id']: e for e in verified_all}.values())
-    score = 25 * country + 25 * industry + min(40, len(verified) * 20) + (10 if any(e['source_type'] == 'official_website' for e in verified_all) else 0)
+    scoring = calculate_scores(db, company_id, rules_path)
+    score = scoring['icp_match_score']
     negatives = [e for e in evidence if e['status'] == 'contradicted'
                  and e['verification'] == 'verified' and e['source_type'] != 'discovery']
-    decision = 'pending_review' if score >= 60 and verified and not negatives else 'researching'
-    rationale = f"国家匹配={country}; 行业匹配={industry}; 已核验非发现证据={len(verified)}; 已核验负面证据={len(negatives)}。公开信号不证明采购意向。"
+    recommendation = scoring['qualification_recommendation']['status']
+    decision = ('rejected' if company['status'] == 'rejected' else
+                'qualified' if company['status'] == 'qualified' and
+                recommendation == 'qualified' else
+                'pending_review' if recommendation == 'qualified' else 'researching')
+    rationale = (f"ICP 匹配度={score}; 证据置信度={scoring['evidence_confidence']}; 已核验非发现证据={len(verified)}; "
+                 f"已核验负面证据={len(negatives)}; 规则建议={scoring['qualification_recommendation']['status']}。"
+                 + '；'.join(scoring['qualification_recommendation']['reasons']))
     with db:
         db.execute('UPDATE companies SET score=?,status=? WHERE id=?', (score, decision, company_id))
         record_transition(db, 'company', company_id, company['status'], decision)
         db.execute('INSERT INTO qualification_records(company_id,score,rationale,decision,created_at) VALUES(?,?,?,?,?)', (company_id, score, rationale, decision, now()))
     return {'company_id': company_id, 'icp_id': company['icp_id'], 'score': score,
-            **calculate_scores(db, company_id, rules_path), 'decision': decision,
+            **scoring, 'decision': decision,
             'rationale': rationale, 'evidence_ids': [e['id'] for e in verified],
             'negative_evidence_ids': [e['id'] for e in negatives],
-            'next_step': '人工审核资格' if decision == 'pending_review' else '补充并核验非发现来源证据'}
+            'next_step': ('保留人工拒绝记录；如需重审请人工处理' if decision == 'rejected' else
+                          '可准备人工审查的触达草稿' if decision == 'qualified' else
+                          '人工审核资格' if decision == 'pending_review' else
+                          '补充并核验非发现来源证据')}
 
 
-def qualify(db, company_id, reviewer, decision):
+def qualify(db, company_id, reviewer, decision, rules_path=None):
+    from services.scoring import calculate_scores
     company = row(db, 'SELECT status,score FROM companies WHERE id=?', (company_id,))
     if company['status'] != 'pending_review':
         fail('仅待审核企业可人工确认资格')
     if decision not in ('qualified', 'rejected'):
         fail('decision 必须是 qualified 或 rejected')
+    if decision == 'qualified' and calculate_scores(db, company_id, rules_path)[
+            'qualification_recommendation']['status'] != 'qualified':
+        fail('当前匹配度、证据置信度或必要条件不满足资格审批规则')
     with db:
         db.execute('UPDATE companies SET status=? WHERE id=?', (decision, company_id))
         record_transition(db, 'company', company_id, 'pending_review', decision)

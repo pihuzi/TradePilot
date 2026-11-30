@@ -81,7 +81,9 @@ class EvidenceDedupe(unittest.TestCase):
             self.assertEqual(db.execute('PRAGMA user_version').fetchone()[0], 21)
             self.assertEqual(db.execute('SELECT COUNT(*) FROM evidence_records').fetchone()[0], 2)
             self.assertEqual(db.execute('SELECT COUNT(DISTINCT content_hash) FROM evidence_records').fetchone()[0], 1)
-            self.assertEqual(tp.assess(db, 1)['score'], 80)
+            assessment = tp.assess(db, 1)
+            self.assertEqual(assessment['score'], 0)
+            self.assertEqual(assessment['evidence_confidence'], 50)
             self.assertEqual(db.execute('PRAGMA foreign_key_check').fetchall(), [])
         with sqlite3.connect(self.path + '.pre-evidence-dedupe-v6.bak') as backup:
             self.assertEqual(backup.execute('PRAGMA user_version').fetchone()[0], 5)

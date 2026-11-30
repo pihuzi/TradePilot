@@ -40,8 +40,13 @@ class ChatFlow(unittest.TestCase):
         self.assertEqual(result['stage'], 'candidate_import')
         self.call(value='完成')
         self.assertEqual(self.call('status')['stage'], 'evidence_choice')
-        self.call(value={'claim': 'Conveyor manufacturing', 'excerpt': 'We make conveyors',
-                         'source_url': 'https://example.org/products', 'source_type': 'official_website'})
+        self.call(value={'claim': 'Conveyor manufacturing',
+                         'excerpt': 'We manufacture industrial belts for conveying',
+                         'source_url': 'https://example.org/products',
+                         'source_type': 'official_website', 'related_icp_criteria': [
+                             {'key': 'product', 'value': 'Industrial belt'},
+                             {'key': 'application', 'value': 'Conveying'},
+                             {'key': 'company_types', 'value': 'manufacturer'}]})
         self.call(value='确认核验')
         result = self.call(value='评估')
         self.assertEqual(result['stage'], 'qualification_review')

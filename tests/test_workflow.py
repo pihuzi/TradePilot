@@ -23,7 +23,13 @@ class Workflow(unittest.TestCase):
         tp.approve_icp(self.db, self.icp, 'Alice')
         data = {'name': 'Example GmbH', 'website': 'https://example.org', 'source_url': 'https://directory.example.org/ex', 'country': 'Germany', 'industry': 'Machinery'}
         cid = tp.discover(self.db, self.icp, [data, {**data, 'name': 'Duplicate'}])[0]['company_id']
-        tp.add_evidence(self.db, cid, {'claim': 'Website describes manufacturing', 'excerpt': 'Machinery and conveyors', 'source_url': 'https://example.org/products', 'source_type': 'official_website'})
+        tp.add_evidence(self.db, cid, {'claim': 'Website describes manufacturing',
+            'excerpt': 'We manufacture industrial belts for conveying',
+            'source_url': 'https://example.org/products', 'source_type': 'official_website',
+            'related_icp_criteria': [
+                {'key': 'product', 'value': 'Industrial belt'},
+                {'key': 'application', 'value': 'Conveying'},
+                {'key': 'company_types', 'value': 'manufacturer'}]})
         tp.add_evidence(self.db, cid, {'claim': 'Job advertisement', 'excerpt': 'Hiring production engineer', 'source_url': 'https://example.org/jobs', 'source_type': 'hiring'})
         for evidence in self.db.execute("SELECT id FROM evidence_records WHERE company_id=? AND source_type IN ('official_website','hiring')", (cid,)).fetchall():
             tp.verify_evidence(self.db, evidence['id'], 'Alice')
@@ -36,7 +42,7 @@ class Workflow(unittest.TestCase):
         cid = self.prospect()
         self.assertEqual(tp.stats(self.db)['companies'], 1)
         assessment = tp.assess(self.db, cid)
-        self.assertEqual(assessment['score'], 100)
+        self.assertEqual(assessment['score'], 72)
         self.assertEqual(assessment['decision'], 'pending_review')
         with self.assertRaises(ValueError):
             tp.enrichment(self.db, cid, 'Vendor', 'contact', 1, 5, 'Alice')

@@ -62,7 +62,8 @@ def _execute(db, operation: str, data: dict):
     if operation == 'assess':
         return core.assess(db, data['company_id'], data.get('rules_path'))
     if operation == 'qualify':
-        return core.qualify(db, data['company_id'], data['reviewer'], data['decision'])
+        return core.qualify(db, data['company_id'], data['reviewer'], data['decision'],
+                            data.get('rules_path'))
     if operation == 'report':
         return core.report(db, data['company_id'])
     if operation == 'contact-add':
