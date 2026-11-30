@@ -2,6 +2,32 @@ from tests.skill_scenario_fixture import SkillScenario
 
 
 class OutreachScenarios(SkillScenario):
+    def test_imported_quote_reply_creates_human_followup_once(self):
+        reply = {'company_id': self.company_id, 'message_id': 'msg-quote-1',
+                 'from_email': 'buyer@example.org', 'subject': 'Quote request',
+                 'body': 'Please send a quote for industrial belts.',
+                 'received_at': '2026-11-30T10:00:00Z'}
+        first = self.invoke('04-outreach-followup', 'reply-import', **reply)
+        second = self.invoke('04-outreach-followup', 'reply-import', **reply)
+        self.assertEqual(first['data']['category'], 'quote')
+        self.assertEqual(first['data']['reply_id'], second['data']['reply_id'])
+        self.assertEqual(self.db.execute('SELECT count(*) FROM followup_tasks').fetchone()[0], 1)
+
+    def test_unrecognized_sender_cannot_be_imported_as_customer_reply(self):
+        result = self.invoke('04-outreach-followup', 'reply-import', company_id=self.company_id,
+            message_id='msg-unknown', from_email='stranger@example.net', subject='Hi',
+            body='Hello', received_at='2026-11-30T10:00:00Z')
+        self.assertEqual(result['status'], 'failed')
+        self.assertEqual(self.db.execute('SELECT count(*) FROM inbound_replies').fetchone()[0], 0)
+
+    def test_unsubscribe_reply_stops_contact(self):
+        result = self.invoke('04-outreach-followup', 'reply-import', company_id=self.company_id,
+            message_id='msg-stop-1', from_email='buyer@example.org', subject='Unsubscribe',
+            body='Please remove me', received_at='2026-11-30T10:00:00Z')
+        self.assertEqual(result['data']['category'], 'unsubscribe')
+        self.assertEqual(self.db.execute('SELECT do_not_contact FROM contacts WHERE id=?',
+                                         (self.contact_id,)).fetchone()[0], 1)
+
     def setUp(self):
         super().setUp()
         self.company_id = self.company()

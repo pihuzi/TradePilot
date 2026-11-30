@@ -20,6 +20,7 @@ CLI_SKILLS = {
     'contact-add': '04-outreach-followup', 'contact-verify': '04-outreach-followup',
     'draft': '04-outreach-followup', 'draft-approve': '04-outreach-followup',
     'send': '04-outreach-followup',
+    'reply-import': '04-outreach-followup',
     'feedback': '05-acquisition-intelligence', 'enrich-authorize': '05-acquisition-intelligence',
     'stats': '05-acquisition-intelligence',
     'task-cost': '05-acquisition-intelligence',

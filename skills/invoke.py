@@ -81,6 +81,9 @@ def _execute(db, operation: str, data: dict):
         return core.approve_draft(db, data['id'], data['reviewer'])
     if operation == 'send':
         return core.send(db, data['id'], data.get('daily_limit', 20))
+    if operation == 'reply-import':
+        from services.replies import import_reply
+        return import_reply(db, data)
     if operation == 'feedback':
         return core.feedback(db, data['company_id'], data['event'], data.get('note', ''))
     if operation == 'enrich-authorize':

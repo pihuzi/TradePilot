@@ -1,0 +1,10 @@
+{
+  "operation": "reply-import",
+  "company_id": 1,
+  "message_id": "example-message-001",
+  "source_provider": "manual_import",
+  "from_email": "buyer@example.org",
+  "subject": "Quote request",
+  "body": "Please send a quotation for the belt.",
+  "received_at": "2026-11-30T10:00:00Z"
+}

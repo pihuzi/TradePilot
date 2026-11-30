@@ -6,7 +6,8 @@ from migrations import (company_master_v1, company_icp_v2, prospect_candidates_v
                         evidence_category_v4, evidence_criteria_v5, evidence_dedupe_v6,
                         evidence_status_v7, task_runs_v8, skill_runs_v9,
                         workflow_events_v10, approval_records_v11, task_errors_v12,
-                        call_usage_v13, skill_version_v14, candidate_sources_v15)
+                        call_usage_v13, skill_version_v14, candidate_sources_v15,
+                        inbound_replies_v16)
 
 
 MIGRATIONS = (
@@ -25,6 +26,7 @@ MIGRATIONS = (
     (13, 'call-usage-v13', call_usage_v13),
     (14, 'skill-version-v14', skill_version_v14),
     (15, 'candidate-sources-v15', candidate_sources_v15),
+    (16, 'inbound-replies-v16', inbound_replies_v16),
 )
 LATEST_VERSION = MIGRATIONS[-1][0]
 

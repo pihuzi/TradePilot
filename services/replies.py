@@ -1,0 +1,75 @@
+"""Import known-contact replies and create human follow-up tasks."""
+
+from datetime import datetime
+import re
+
+from task_runtime import now
+
+
+def classify_reply(subject, body):
+    text = f'{subject} {body}'.casefold()
+    rules = (
+        ('unsubscribe', ('unsubscribe', 'remove me', 'do not contact')),
+        ('negative', ('not interested', 'no interest', 'stop emailing')),
+        ('quote', ('quote', 'quotation', 'pricing', 'price list')),
+        ('sample', ('sample', 'prototype')),
+        ('technical', ('technical', 'specification', 'datasheet')),
+        ('referral', ('contact my colleague', 'speak to', 'forwarded to')),
+        ('positive', ('interested', 'let us discuss', 'send details')),
+    )
+    return next((category for category, terms in rules
+                 if any(term in text for term in terms)), 'unknown')
+
+
+def import_reply(db, data):
+    for key in ('company_id', 'message_id', 'from_email', 'subject', 'body', 'received_at'):
+        if key not in data:
+            raise ValueError(f'Missing reply field: {key}')
+    message_id = data['message_id']
+    if not isinstance(message_id, str) or not message_id.strip():
+        raise ValueError('message_id must be nonempty')
+    existing = db.execute('SELECT id,company_id,category FROM inbound_replies WHERE message_id=?',
+                          (message_id,)).fetchone()
+    if existing:
+        if existing['company_id'] != data['company_id']:
+            raise ValueError('message_id already belongs to another company')
+        return {'reply_id': existing['id'], 'category': existing['category'],
+                'duplicate': True, 'next_step': '已导入，无需重复处理'}
+    email = data['from_email']
+    if not isinstance(email, str) or not re.fullmatch(r'[^\s@]+@[^\s@]+\.[^\s@]+', email):
+        raise ValueError('from_email is invalid')
+    if not isinstance(data['subject'], str) or not isinstance(data['body'], str) or len(data['body']) > 100_000:
+        raise ValueError('subject/body must be text; body max 100000 characters')
+    received_at = data['received_at']
+    try:
+        parsed = datetime.fromisoformat(received_at.replace('Z', '+00:00'))
+        if parsed.tzinfo is None:
+            raise ValueError
+    except (AttributeError, ValueError):
+        raise ValueError('received_at must include a timezone') from None
+    contact = db.execute('SELECT id FROM contacts WHERE company_id=? AND lower(email)=lower(?)',
+                         (data['company_id'], email)).fetchone()
+    if contact is None:
+        raise ValueError('Reply sender must match a known company contact')
+    category = classify_reply(data['subject'], data['body'])
+    provider = data.get('source_provider', 'manual_import')
+    if not isinstance(provider, str) or not provider.strip():
+        raise ValueError('source_provider must be nonempty')
+    with db:
+        reply_id = db.execute('''INSERT INTO inbound_replies(company_id,contact_id,message_id,
+            source_provider,from_email,subject,body,category,received_at,imported_at)
+            VALUES(?,?,?,?,?,?,?,?,?,?)''',
+            (data['company_id'], contact['id'], message_id.strip(), provider, email,
+             data['subject'], data['body'], category, received_at, now())).lastrowid
+        event = {'positive': 'reply_positive', 'negative': 'reply_negative',
+                 'unsubscribe': 'unsubscribe', 'quote': 'quote'}.get(category)
+        if event:
+            db.execute('INSERT INTO conversion_events(company_id,event,note,created_at) VALUES(?,?,?,?)',
+                       (data['company_id'], event, f'inbound_reply:{reply_id}', now()))
+        if category in ('positive', 'quote', 'sample', 'technical', 'referral'):
+            db.execute('INSERT INTO followup_tasks(company_id,note,created_at) VALUES(?,?,?)',
+                       (data['company_id'], f'人工处理 {category} 回复 #{reply_id}；不得自动承诺价格或交期', now()))
+        if category in ('negative', 'unsubscribe'):
+            db.execute('UPDATE contacts SET do_not_contact=1 WHERE id=?', (contact['id'],))
+    return {'reply_id': reply_id, 'category': category, 'duplicate': False,
+            'next_step': '人工核对分类和回复内容后处理' if category != 'unknown' else '人工分类并决定下一步'}
