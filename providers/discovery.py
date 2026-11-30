@@ -14,6 +14,7 @@ from providers.search import build_search_queries
 from providers.signal import SignalProvider
 from services.core import row
 from services.candidate_dedupe import resolve_candidate
+from services.discovery_runs import begin_discovery_run, finish_discovery_run
 from task_runtime import now
 
 
@@ -67,44 +68,54 @@ def discover_from_providers(db, icp_id: int, providers: list[DiscoveryProvider],
     strategy = discovery_strategy(db, icp_id)
     if not isinstance(limit, int) or not 1 <= limit <= 50:
         raise ValueError('limit 必须在 1 至 50 之间')
+    if any(not isinstance(provider, DiscoveryProvider) for provider in providers):
+        raise DiscoveryProviderError('INVALID_PROVIDER', 'Invalid discovery provider')
+    run_id = begin_discovery_run(db, icp_id, strategy, providers)
     candidates = {}
     findings = []
-    for provider in providers:
-        if not isinstance(provider, DiscoveryProvider):
-            raise DiscoveryProviderError('INVALID_PROVIDER', 'Invalid discovery provider')
-        try:
-            items = provider.search(strategy['query'], strategy, limit)
-        except DiscoveryProviderError:
-            raise
-        except (OSError, ValueError, ET.ParseError) as exc:
-            raise DiscoveryProviderError('PROVIDER_FAILURE',
-                                         f'{provider.name}: {exc}') from exc
-        if not isinstance(items, list):
-            raise DiscoveryProviderError('INVALID_RESULT', 'Provider search must return an array')
-        for item in items[:limit]:
-            validate_result(provider, item)
-            findings.append((provider, item))
-    for provider, item in findings:
-        candidate = normalize_candidate(item)
-        name = candidate['name']
-        country = candidate['country']
-        website = candidate['website']
-        source_url = candidate['source_url']
-        reason = candidate['discovery_reason']
-        identifier = resolve_candidate(db, icp_id, candidate)
-        with db:
-            db.execute('''INSERT OR IGNORE INTO candidate_sources
-                (candidate_id,provider,source_type,source_url,discovery_reason,discovered_at)
-                VALUES(?,?,?,?,?,?)''', (identifier, provider.name, provider.source_type,
-                                         source_url, reason.strip(), now()))
-            if provider.source_type == 'signal':
-                db.execute('''INSERT OR IGNORE INTO candidate_signals
-                    (candidate_id,signal_type,signal_text,source_url,observed_at,recorded_at)
-                    VALUES(?,?,?,?,?,?)''', (identifier, item['signal_type'], item['signal_text'],
-                                              source_url, item['observed_at'], now()))
-        candidates[identifier] = {'candidate_id': identifier, 'name': name,
-                                  'domain': candidate['domain']}
-    return {'icp_id': icp_id, 'strategy': strategy, 'candidates': list(candidates.values())}
+    try:
+        for provider in providers:
+            try:
+                items = provider.search(strategy['query'], strategy, limit)
+            except DiscoveryProviderError:
+                raise
+            except (OSError, ValueError, ET.ParseError) as exc:
+                raise DiscoveryProviderError('PROVIDER_FAILURE',
+                                             f'{provider.name}: {exc}') from exc
+            if not isinstance(items, list):
+                raise DiscoveryProviderError('INVALID_RESULT', 'Provider search must return an array')
+            for item in items[:limit]:
+                validate_result(provider, item)
+                findings.append((provider, item))
+        for provider, item in findings:
+            candidate = normalize_candidate(item)
+            name = candidate['name']
+            source_url = candidate['source_url']
+            reason = candidate['discovery_reason']
+            identifier = resolve_candidate(db, icp_id, candidate)
+            with db:
+                db.execute('''INSERT OR IGNORE INTO candidate_sources
+                    (candidate_id,provider,source_type,source_url,discovery_reason,discovered_at)
+                    VALUES(?,?,?,?,?,?)''', (identifier, provider.name, provider.source_type,
+                                             source_url, reason, now()))
+                if provider.source_type == 'signal':
+                    db.execute('''INSERT OR IGNORE INTO candidate_signals
+                        (candidate_id,signal_type,signal_text,source_url,observed_at,recorded_at)
+                        VALUES(?,?,?,?,?,?)''', (identifier, item['signal_type'], item['signal_text'],
+                                                  source_url, item['observed_at'], now()))
+            candidates[identifier] = {'candidate_id': identifier, 'name': name,
+                                      'domain': candidate['domain']}
+        saved_findings = [{key: item.get(key) for key in (
+            'name', 'website', 'country', 'industry', 'source_type', 'source_url',
+            'discovery_reason', 'signal_type', 'observed_at') if item.get(key) is not None}
+            | {'provider': provider.name} for provider, item in findings]
+        finish_discovery_run(db, run_id, findings=saved_findings,
+                             candidate_ids=list(candidates))
+        return {'icp_id': icp_id, 'discovery_run_id': run_id,
+                'strategy': strategy, 'candidates': list(candidates.values())}
+    except Exception as exc:
+        finish_discovery_run(db, run_id, error=exc)
+        raise
 
 
 register_provider('directory', lambda source: DirectoryProvider(

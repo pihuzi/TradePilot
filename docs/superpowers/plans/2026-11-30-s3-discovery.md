@@ -103,10 +103,10 @@
 
 **Interface:** `discovery_runs` stores ICP, strategy, Provider names, started/finished timestamps, status and result IDs. A failed run retains its error; successful run can be replayed from stored inputs.
 
-- [ ] Test completed and failed run records plus migration of a v16 copy.
-- [ ] Observe failure because the table is absent.
-- [ ] Add migration and service audit calls with transaction boundaries.
-- [ ] Verify and commit S3-08.
+- [x] Test completed and failed run records plus migration of a v18 copy.
+- [x] Observe failure because the table is absent.
+- [x] Add migration and service audit calls with transaction boundaries.
+- [x] Verify and commit S3-08.
 
 ### S3-09 Source quality
 
