@@ -92,10 +92,10 @@
 
 **Interface:** `resolve_candidate(db, icp_id, candidate) -> candidate_id`; domain is primary, normalized name plus country is a cautious fallback, and ambiguous matches remain separate.
 
-- [ ] Test repeated domain, same name in different countries, and ambiguous no-domain results.
-- [ ] Observe failure against the current ad hoc scan.
-- [ ] Implement deterministic matching and retain every distinct source row.
-- [ ] Verify and commit S3-07.
+- [x] Test repeated domain, same name in different countries, and ambiguous no-domain results.
+- [x] Observe failure against the current ad hoc scan.
+- [x] Implement deterministic matching and retain every distinct source row.
+- [x] Verify and commit S3-07.
 
 ### S3-08 Discovery run audit
 

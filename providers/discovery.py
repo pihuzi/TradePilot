@@ -12,7 +12,8 @@ from providers.directory import DirectoryProvider
 from providers.web import search_rss
 from providers.search import build_search_queries
 from providers.signal import SignalProvider
-from services.core import candidate_add, row
+from services.core import row
+from services.candidate_dedupe import resolve_candidate
 from task_runtime import now
 
 
@@ -62,18 +63,6 @@ def discovery_strategy(db, icp_id: int) -> dict:
             'roles': data['roles']}
 
 
-def _existing_candidate(db, icp_id, name, country, website):
-    target_domain = normalize_domain(website) if website else None
-    for candidate in db.execute('SELECT id,name,country,website FROM prospect_candidates WHERE icp_id=?',
-                                (icp_id,)):
-        if target_domain and candidate['website'] and normalize_domain(candidate['website']) == target_domain:
-            return candidate['id']
-        if (name.casefold() == candidate['name'].casefold() and country and candidate['country']
-                and country.casefold() == candidate['country'].casefold()):
-            return candidate['id']
-    return None
-
-
 def discover_from_providers(db, icp_id: int, providers: list[DiscoveryProvider], limit=20) -> dict:
     strategy = discovery_strategy(db, icp_id)
     if not isinstance(limit, int) or not 1 <= limit <= 50:
@@ -102,11 +91,7 @@ def discover_from_providers(db, icp_id: int, providers: list[DiscoveryProvider],
         website = candidate['website']
         source_url = candidate['source_url']
         reason = candidate['discovery_reason']
-        identifier = _existing_candidate(db, icp_id, name, country, website)
-        if identifier is None:
-            identifier = candidate_add(db, icp_id, {'name': name, 'country': country,
-                'website': website, 'source_url': source_url,
-                'source_excerpt': reason, 'industry': item.get('industry')})['candidate_id']
+        identifier = resolve_candidate(db, icp_id, candidate)
         with db:
             db.execute('''INSERT OR IGNORE INTO candidate_sources
                 (candidate_id,provider,source_type,source_url,discovery_reason,discovered_at)
