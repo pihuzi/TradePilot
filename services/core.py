@@ -135,6 +135,18 @@ def verify_evidence(db, identifier, reviewer):
     return evidence_record(row(db, 'SELECT * FROM evidence_records WHERE id=?', (identifier,)), db)
 
 
+def review_negative_evidence(db, identifier, reviewer):
+    e = row(db, 'SELECT status,verification FROM evidence_records WHERE id=?', (identifier,))
+    if e['status'] != 'contradicted':
+        fail('仅明确矛盾或负面证据可执行负面核验')
+    reviewer = require(reviewer, 'reviewer')
+    with db:
+        db.execute("UPDATE evidence_records SET verification='verified' WHERE id=?", (identifier,))
+        record_transition(db, 'evidence', identifier, e['verification'], 'verified')
+        record_approval(db, 'evidence', identifier, 'verified_negative', reviewer)
+    return evidence_record(row(db, 'SELECT * FROM evidence_records WHERE id=?', (identifier,)), db)
+
+
 def discover(db, icp_id, companies, *, _commit=True):
     rec = row(db, 'SELECT status FROM icp_profiles WHERE id=?', (icp_id,))
     if rec['status'] != 'approved':
@@ -267,8 +279,10 @@ def assess(db, company_id, rules_path=None):
     verified_all = [e for e in evidence if e['status'] == 'observed' and e['verification'] == 'verified' and e['source_type'] != 'discovery']
     verified = list({e['content_hash'] or e['id']: e for e in verified_all}.values())
     score = 25 * country + 25 * industry + min(40, len(verified) * 20) + (10 if any(e['source_type'] == 'official_website' for e in verified_all) else 0)
-    decision = 'pending_review' if score >= 60 and verified else 'researching'
-    rationale = f"国家匹配={country}; 行业匹配={industry}; 已核验非发现证据={len(verified)}。公开信号不证明采购意向。"
+    negatives = [e for e in evidence if e['status'] == 'contradicted'
+                 and e['verification'] == 'verified' and e['source_type'] != 'discovery']
+    decision = 'pending_review' if score >= 60 and verified and not negatives else 'researching'
+    rationale = f"国家匹配={country}; 行业匹配={industry}; 已核验非发现证据={len(verified)}; 已核验负面证据={len(negatives)}。公开信号不证明采购意向。"
     with db:
         db.execute('UPDATE companies SET score=?,status=? WHERE id=?', (score, decision, company_id))
         record_transition(db, 'company', company_id, company['status'], decision)
@@ -276,6 +290,7 @@ def assess(db, company_id, rules_path=None):
     return {'company_id': company_id, 'icp_id': company['icp_id'], 'score': score,
             **calculate_scores(db, company_id, rules_path), 'decision': decision,
             'rationale': rationale, 'evidence_ids': [e['id'] for e in verified],
+            'negative_evidence_ids': [e['id'] for e in negatives],
             'next_step': '人工审核资格' if decision == 'pending_review' else '补充并核验非发现来源证据'}
 
 

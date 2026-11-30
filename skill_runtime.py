@@ -18,6 +18,7 @@ CLI_SKILLS = {
     'research-site': '03-prospect-research',
     'cross-validate': '03-prospect-research',
     'research-report': '03-prospect-research',
+    'evidence-review-negative': '03-prospect-research',
     'report': '03-prospect-research',
     'contact-add': '04-outreach-followup', 'contact-verify': '04-outreach-followup',
     'draft': '04-outreach-followup', 'draft-approve': '04-outreach-followup',

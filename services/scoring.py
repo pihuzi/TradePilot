@@ -47,10 +47,16 @@ def calculate_scores(db, company_id: int, rules_path=None) -> dict:
         WHERE company_id=? AND source_type<>'discovery' ORDER BY id''', (company_id,))]
     verified = [item for item in evidence if item['status'] == 'observed'
                 and item['verification'] == 'verified']
+    negatives = [item for item in evidence if item['status'] == 'contradicted'
+                 and item['verification'] == 'verified']
     linked = {item['id']: [(link['criterion_key'], link['criterion_value'])
         for link in db.execute('''SELECT criterion_key,criterion_value FROM evidence_icp_criteria
             WHERE evidence_id=? AND icp_id=?''', (item['id'], company['icp_id']))]
         for item in verified}
+    negative_links = {item['id']: [(link['criterion_key'], link['criterion_value'])
+        for link in db.execute('''SELECT criterion_key,criterion_value FROM evidence_icp_criteria
+            WHERE evidence_id=? AND icp_id=?''', (item['id'], company['icp_id']))]
+        for item in negatives}
 
     def match(key, values):
         accepted = {str(value).casefold() for value in values if value}
@@ -66,17 +72,33 @@ def calculate_scores(db, company_id: int, rules_path=None) -> dict:
                           in ('procurement', 'equipment', 'hiring')],
         'procurement_role': match('roles', icp.get('roles', [])),
     }
+    negative_dimensions = {
+        'product_business_match': ('product', [icp.get('product')]),
+        'company_type_match': ('company_type', []),
+        'application_match': ('application', [icp.get('application')]),
+        'demand_signal': ('demand_signal', []),
+        'procurement_role': ('roles', icp.get('roles', [])),
+    }
+    contradicted = {}
+    for dimension, (key, values) in negative_dimensions.items():
+        accepted = {str(value).casefold() for value in values if value}
+        contradicted[dimension] = [item['id'] for item in negatives if any(
+            criterion == key and value.casefold() in accepted
+            for criterion, value in negative_links[item['id']])]
     fit = round(100 * sum(weight for key, weight in weights.items()
-                          if dimensions[key]) / sum(weights.values()))
-    hosts = {urlsplit(item['source_url']).hostname for item in verified}
+                          if dimensions[key] and not contradicted[key]) / sum(weights.values()))
+    hosts = {urlsplit(item['source_url']).hostname for item in verified + negatives}
     confidence = min(100, len(hosts) * 50)
     return {'icp_match_score': fit, 'evidence_confidence': confidence,
             'dimensions': {key: {'weight': weight,
-                'status': 'supported' if dimensions[key] else 'unknown',
-                'evidence_ids': dimensions[key]}
+                'status': 'contradicted' if contradicted[key] else
+                          'supported' if dimensions[key] else 'unknown',
+                'evidence_ids': dimensions[key],
+                'negative_evidence_ids': contradicted[key]}
                 for key, weight in weights.items()},
+            'negative_evidence_ids': [item['id'] for item in negatives],
             'rule_evaluation': {'version': rules['version'],
                 'match_threshold_met': fit >= rules['min_match_score'],
                 'confidence_threshold_met': confidence >= rules['min_evidence_confidence'],
                 'required_unknown': [key for key in rules['required_dimensions']
-                                     if not dimensions[key]]}}
+                                     if not dimensions[key] or contradicted[key]]}}

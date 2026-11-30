@@ -57,6 +57,8 @@ def _execute(db, operation: str, data: dict):
         return core.list_evidence(db, data['company_id'], data.get('category'))
     if operation == 'evidence-verify':
         return core.verify_evidence(db, data['id'], data['reviewer'])
+    if operation == 'evidence-review-negative':
+        return core.review_negative_evidence(db, data['id'], data['reviewer'])
     if operation == 'assess':
         return core.assess(db, data['company_id'], data.get('rules_path'))
     if operation == 'qualify':
