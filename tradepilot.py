@@ -27,8 +27,10 @@ from migrations.evidence_dedupe_v6 import migrate as migrate_evidence_dedupe
 from migrations.evidence_status_v7 import migrate as migrate_evidence_status
 from migrations.task_runs_v8 import migrate as migrate_task_runs
 from migrations.skill_runs_v9 import migrate as migrate_skill_runs
+from migrations.workflow_events_v10 import migrate as migrate_workflow_events
 from task_runtime import begin_task, finish_task
 from skill_runtime import CLI_SKILLS, begin_skill, finish_skill
+from workflow_events import record_transition
 from company_identity import normalize_country, normalize_domain, normalize_name
 from evidence_identity import content_hash, source_url_key
 from evidence_service import evidence_record, validate_category, validate_criteria, validate_published_at
@@ -162,6 +164,12 @@ def connect(path):
             with sqlite3.connect(backup_path) as backup:
                 db.backup(backup)
     migrate_skill_runs(db)
+    if had_companies and db.execute('PRAGMA user_version').fetchone()[0] < 10:
+        backup_path = path + '.pre-workflow-events-v10.bak'
+        if not os.path.exists(backup_path):
+            with sqlite3.connect(backup_path) as backup:
+                db.backup(backup)
+    migrate_workflow_events(db)
     return db
 
 
@@ -192,6 +200,7 @@ def approve_icp(db, identifier, reviewer):
     if rec['status'] != 'draft':
         fail('ICP 不是待审批状态')
     db.execute("UPDATE icp_profiles SET status='approved' WHERE id=?", (identifier,))
+    record_transition(db, 'icp', identifier, 'draft', 'approved')
     db.execute('INSERT INTO approval_records(object_type,object_id,decision,reviewer,created_at) VALUES(?,?,?,?,?)', ('icp', identifier, 'approved', require(reviewer, 'reviewer'), now()))
     db.commit()
     return {'icp_id': identifier, 'status': 'approved'}
@@ -250,11 +259,12 @@ def list_evidence(db, company_id, category=None):
 
 
 def verify_evidence(db, identifier, reviewer):
-    e = row(db, 'SELECT status FROM evidence_records WHERE id=?', (identifier,))
+    e = row(db, 'SELECT status,verification FROM evidence_records WHERE id=?', (identifier,))
     if e['status'] != 'observed':
         fail('仅直接观察到的证据可核验；推断不等于事实')
     with db:
         db.execute("UPDATE evidence_records SET verification='verified' WHERE id=?", (identifier,))
+        record_transition(db, 'evidence', identifier, e['verification'], 'verified')
         db.execute('INSERT INTO approval_records(object_type,object_id,decision,reviewer,created_at) VALUES(?,?,?,?,?)', ('evidence', identifier, 'verified', require(reviewer, 'reviewer'), now()))
     return evidence_record(row(db, 'SELECT * FROM evidence_records WHERE id=?', (identifier,)), db)
 
@@ -277,10 +287,12 @@ def discover(db, icp_id, companies, *, _commit=True):
                 VALUES(?,?,?,?,?,?,?) ON CONFLICT(domain) DO NOTHING''',
                 (name, country, website, host, item.get('industry'), item.get('description'), now()))
             master = row(db, 'SELECT id FROM company_master WHERE domain=?', (host,))
-            db.execute('''INSERT INTO companies(icp_id,name,country,website,domain,industry,description,created_at,master_company_id)
+            inserted = db.execute('''INSERT INTO companies(icp_id,name,country,website,domain,industry,description,created_at,master_company_id)
                 VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(icp_id,domain) DO NOTHING''',
                 (icp_id, name, country, website, host, item.get('industry'), item.get('description'), now(), master['id']))
             company = row(db, 'SELECT id,master_company_id FROM companies WHERE icp_id=? AND domain=?', (icp_id, host))
+            if inserted.rowcount:
+                record_transition(db, 'company', company['id'], None, 'discovered')
             if not db.execute("SELECT 1 FROM evidence_records WHERE company_id=? AND source_url=? AND source_type='discovery'", (company['id'], source)).fetchone():
                 add_evidence(db, company['id'], {'claim': '公开来源提及此候选企业（尚未验证业务匹配）', 'excerpt': item.get('source_excerpt') or name, 'source_url': source, 'source_type': 'discovery', 'status': 'observed', 'confidence': 'low'})
             results.append({'company_id': company['id'], 'master_company_id': company['master_company_id'], 'domain': host, 'source_url': source})
@@ -296,13 +308,15 @@ def candidate_add(db, icp_id, data):
     website = url(data['website']).strip() if data.get('website') else None
     country = normalize_country(data.get('country'))
     with db:
-        db.execute('''INSERT INTO prospect_candidates
+        inserted = db.execute('''INSERT INTO prospect_candidates
             (icp_id,name,website,country,industry,source_url,source_excerpt,created_at)
             VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(icp_id,name,source_url) DO NOTHING''',
             (icp_id, name, website, country, data.get('industry'), source,
              data.get('source_excerpt'), now()))
         candidate = row(db, '''SELECT id,status FROM prospect_candidates
             WHERE icp_id=? AND name=? AND source_url=?''', (icp_id, name, source))
+        if inserted.rowcount:
+            record_transition(db, 'candidate', candidate['id'], None, candidate['status'])
     return {'candidate_id': candidate['id'], 'status': candidate['status']}
 
 
@@ -327,6 +341,7 @@ def candidate_promote(db, candidate_id, verified_data, reviewer):
             (company['company_id'], reviewer, now(), candidate_id))
         if updated.rowcount != 1:
             fail('候选状态已改变，请重新读取后再晋升')
+        record_transition(db, 'candidate', candidate_id, 'unverified', 'promoted')
     return {'candidate_id': candidate_id, **company, 'status': 'promoted'}
 
 
@@ -424,6 +439,7 @@ def assess(db, company_id):
     rationale = f"国家匹配={country}; 行业匹配={industry}; 已核验非发现证据={len(verified)}。公开信号不证明采购意向。"
     with db:
         db.execute('UPDATE companies SET score=?,status=? WHERE id=?', (score, decision, company_id))
+        record_transition(db, 'company', company_id, company['status'], decision)
         db.execute('INSERT INTO qualification_records(company_id,score,rationale,decision,created_at) VALUES(?,?,?,?,?)', (company_id, score, rationale, decision, now()))
     return {'company_id': company_id, 'icp_id': company['icp_id'], 'score': score, 'decision': decision, 'rationale': rationale, 'evidence_ids': [e['id'] for e in verified], 'next_step': '人工审核资格' if decision == 'pending_review' else '补充并核验非发现来源证据'}
 
@@ -436,6 +452,7 @@ def qualify(db, company_id, reviewer, decision):
         fail('decision 必须是 qualified 或 rejected')
     with db:
         db.execute('UPDATE companies SET status=? WHERE id=?', (decision, company_id))
+        record_transition(db, 'company', company_id, 'pending_review', decision)
         db.execute('INSERT INTO approval_records(object_type,object_id,decision,reviewer,created_at) VALUES(?,?,?,?,?)', ('qualification', company_id, decision, require(reviewer, 'reviewer'), now()))
     return {'company_id': company_id, 'status': decision}
 
@@ -453,11 +470,12 @@ def contact(db, company_id, data):
 
 
 def verify_contact(db, identifier, reviewer):
-    person = row(db, 'SELECT email,do_not_contact FROM contacts WHERE id=?', (identifier,))
+    person = row(db, 'SELECT email,do_not_contact,verification FROM contacts WHERE id=?', (identifier,))
     if not person['email'] or person['do_not_contact']:
         fail('联系人无邮箱或已停止联系')
     with db:
         db.execute("UPDATE contacts SET verification='verified' WHERE id=?", (identifier,))
+        record_transition(db, 'contact', identifier, person['verification'], 'verified')
         db.execute('INSERT INTO approval_records(object_type,object_id,decision,reviewer,created_at) VALUES(?,?,?,?,?)', ('contact', identifier, 'verified', require(reviewer, 'reviewer'), now()))
     return {'contact_id': identifier, 'verification': 'verified', 'note': '人工核验记录不等于技术邮箱投递验证'}
 
@@ -480,6 +498,7 @@ def approve_draft(db, identifier, reviewer):
         fail('草稿不可审批')
     with db:
         db.execute("UPDATE outreach_drafts SET status='approved' WHERE id=?", (identifier,))
+        record_transition(db, 'draft', identifier, 'pending', 'approved')
         db.execute('INSERT INTO approval_records(object_type,object_id,decision,reviewer,created_at) VALUES(?,?,?,?,?)', ('outreach', identifier, 'approved', require(reviewer, 'reviewer'), now()))
     return {'draft_id': identifier, 'status': 'approved'}
 
@@ -510,6 +529,7 @@ def send(db, identifier, daily_limit):
         smtp.send_message(msg)
     with db:
         db.execute("UPDATE outreach_drafts SET status='sent' WHERE id=?", (identifier,))
+        record_transition(db, 'draft', identifier, 'approved', 'sent')
         db.execute('INSERT INTO email_activities(draft_id,status,detail,created_at) VALUES(?,?,?,?)', (identifier, 'sent', 'SMTP accepted; delivery not guaranteed', now()))
     return {'draft_id': identifier, 'status': 'sent', 'note': 'SMTP 接受邮件，不代表实际送达'}
 
