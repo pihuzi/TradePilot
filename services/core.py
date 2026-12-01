@@ -405,17 +405,45 @@ def send(db, identifier, daily_limit, idempotency_key=None):
         fail('缺少人工审批记录')
     if not item['approved_content_hash'] or item['approved_content_hash'] != outreach_content_hash(item['subject'], item['body']):
         fail('邮件内容已改变或历史审批缺少快照，请重新审批')
-    count = db.execute("SELECT COUNT(*) FROM email_activities WHERE status='sent' AND created_at>=?", (datetime.now(timezone.utc).date().isoformat(),)).fetchone()[0]
-    if count >= daily_limit:
-        fail('已达到每日发送上限')
+    if type(daily_limit) is not int or daily_limit < 1:
+        fail('每日发送上限必须为正整数')
     if load_settings().stop:
         fail('全局停止开关已启用')
     task_id = str(uuid.uuid4())
-    with db:
+    if db.in_transaction:
+        fail('发送前必须先提交其他数据库操作')
+    db.execute('BEGIN IMMEDIATE')
+    try:
+        concurrent = db.execute('SELECT * FROM send_tasks WHERE draft_id=?',
+                                (identifier,)).fetchone()
+        if concurrent:
+            if concurrent['idempotency_key'] != key:
+                fail('该草稿已绑定不同发送幂等键')
+            db.commit()
+            return {'draft_id': identifier, 'send_task_id': concurrent['task_id'],
+                    'idempotency_key': key, 'status': concurrent['status'],
+                    'duplicate': True, 'note': '读取已有发送任务；不会自动重试'}
+        cutoff = datetime.now(timezone.utc).date().isoformat()
+        reserved = db.execute('''SELECT COUNT(*) FROM send_tasks
+            WHERE created_at>=? AND status IN ('sending','submitted','uncertain')''',
+            (cutoff,)).fetchone()[0]
+        legacy = db.execute('''SELECT COUNT(*) FROM email_activities a
+            WHERE a.status='sent' AND a.created_at>=? AND NOT EXISTS(
+                SELECT 1 FROM send_tasks t WHERE t.draft_id=a.draft_id)''',
+            (cutoff,)).fetchone()[0]
+        if reserved + legacy >= daily_limit:
+            fail('已达到每日发送上限')
+        if db.execute('SELECT 1 FROM send_tasks WHERE idempotency_key=?',
+                      (key,)).fetchone():
+            fail('发送幂等键已用于其他草稿')
         db.execute('''INSERT INTO send_tasks
             (task_id,draft_id,idempotency_key,status,created_at,updated_at)
             VALUES(?,?,?,?,?,?)''', (task_id, identifier, key, 'sending', now(), now()))
         advance_sales(db, identifier, 'sending')
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
     try:
         submit_smtp(db, item)
     except Exception as exc:
