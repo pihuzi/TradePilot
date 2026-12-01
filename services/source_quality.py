@@ -63,3 +63,41 @@ def source_quality(db, icp_id=None):
             'candidates': count, 'promoted': len(group['promoted']),
             'qualified': qualified, 'qualified_rate': round(qualified / count, 4)})
     return result
+
+
+def provider_effectiveness(db, icp_id=None, *, min_sample=5, low_rate=0.1):
+    if icp_id is not None and db.execute('SELECT 1 FROM icp_profiles WHERE id=?',
+                                          (icp_id,)).fetchone() is None:
+        raise ValueError('ICP 不存在')
+    rows = db.execute('''SELECT DISTINCT s.provider,s.candidate_id,
+        p.promoted_company_id,c.status AS company_status,
+        CASE WHEN EXISTS(SELECT 1 FROM evidence_records e
+            WHERE e.company_id=c.id AND e.source_type<>'discovery'
+              AND e.verification='verified') THEN 1 ELSE 0 END AS researched
+        FROM candidate_sources s JOIN prospect_candidates p ON p.id=s.candidate_id
+        LEFT JOIN companies c ON c.id=p.promoted_company_id
+        WHERE ? IS NULL OR p.icp_id=?''', (icp_id, icp_id)).fetchall()
+    groups = {}
+    for item in rows:
+        group = groups.setdefault(item['provider'], {'candidates': set(),
+            'promoted': set(), 'researched': set(), 'qualified': set()})
+        candidate_id = item['candidate_id']
+        group['candidates'].add(candidate_id)
+        if item['promoted_company_id'] is not None:
+            group['promoted'].add(candidate_id)
+        if item['researched']:
+            group['researched'].add(candidate_id)
+        if item['company_status'] == 'qualified':
+            group['qualified'].add(candidate_id)
+    result = []
+    for provider, group in sorted(groups.items()):
+        total = len(group['candidates'])
+        rate = round(len(group['qualified']) / total, 4)
+        enough = total >= min_sample
+        result.append({'provider': provider, 'candidates': total,
+            'promoted': len(group['promoted']), 'researched': len(group['researched']),
+            'qualified': len(group['qualified']), 'qualified_rate': rate,
+            'low_quality_flag': enough and rate < low_rate,
+            'assessment': ('sample_insufficient' if not enough else
+                           'low_qualified_yield' if rate < low_rate else 'measured')})
+    return result
