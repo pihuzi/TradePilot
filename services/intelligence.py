@@ -1,6 +1,7 @@
 """Read-only acquisition funnel, source quality and cost report."""
 
 from services.source_quality import source_quality, provider_effectiveness
+from services.icp_effectiveness import icp_version_effectiveness
 
 
 def _ratio(numerator, denominator):
@@ -70,5 +71,6 @@ def acquisition_report(db, icp_id=None):
     return {'icp_id': icp_id, 'funnel': funnel, 'conversion_rates': rates,
             'source_quality': sources,
             'provider_effectiveness': provider_effectiveness(db, icp_id),
+            'icp_version_effectiveness': icp_version_effectiveness(db, icp_id),
             'cost': cost, 'icp_suggestions': suggestions,
             'note': '候选不等于合格客户；来源统计仅涵盖有 candidate_sources 的候选'}
