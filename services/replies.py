@@ -22,6 +22,7 @@ def classify_reply(subject, body):
 
 
 def import_reply(db, data):
+    from services.suppression import add_suppression
     for key in ('company_id', 'message_id', 'from_email', 'subject', 'body', 'received_at'):
         if key not in data:
             raise ValueError(f'Missing reply field: {key}')
@@ -71,5 +72,9 @@ def import_reply(db, data):
                        (data['company_id'], f'人工处理 {category} 回复 #{reply_id}；不得自动承诺价格或交期', now()))
         if category in ('negative', 'unsubscribe'):
             db.execute('UPDATE contacts SET do_not_contact=1 WHERE id=?', (contact['id'],))
+        if category == 'unsubscribe':
+            add_suppression(db, 'email', email, 'unsubscribe', f'inbound_reply:{reply_id}')
+            add_suppression(db, 'company', str(data['company_id']),
+                            'unsubscribe', f'inbound_reply:{reply_id}')
     return {'reply_id': reply_id, 'category': category, 'duplicate': False,
             'next_step': '人工核对分类和回复内容后处理' if category != 'unknown' else '人工分类并决定下一步'}

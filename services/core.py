@@ -321,12 +321,16 @@ def qualify(db, company_id, reviewer, decision, rules_path=None):
 
 def contact(db, company_id, data):
     from services.contact_roles import classify_contact_role
+    from services.suppression import suppression_reason
     row(db, 'SELECT id FROM companies WHERE id=?', (company_id,))
     source = url(data.get('source_url'))
     title = require(data.get('job_title'), 'job_title')
     email = data.get('email')
-    if email and not re.fullmatch(r'[^\s@]+@[^\s@]+\.[^\s@]+', email):
+    if email is not None and (not isinstance(email, str) or not re.fullmatch(
+            r'[^\s@]+@[^\s@]+\.[^\s@]+', email)):
         fail('邮箱格式无效')
+    if suppression_reason(db, company_id, email):
+        fail('企业或邮箱在抑制名单，不能新增开发联系人')
     collected_at = now()
     with db:
         identifier = db.execute('''INSERT INTO contacts
@@ -352,10 +356,13 @@ def verify_contact(db, identifier, reviewer):
 
 def draft(db, company_id, contact_id, subject, body):
     from services.sales_state import start_sales_journey
+    from services.suppression import suppression_reason
     company = row(db, 'SELECT * FROM companies WHERE id=?', (company_id,))
     if company['status'] != 'qualified':
         fail('只有人工确认资格的企业可以生成触达草稿')
     person = row(db, 'SELECT * FROM contacts WHERE id=? AND company_id=?', (contact_id, company_id))
+    if suppression_reason(db, company_id, person['email']):
+        fail('企业或邮箱在抑制名单，不能创建触达草稿')
     if person['do_not_contact']:
         fail('联系人已停止联系')
     with db:
@@ -388,6 +395,7 @@ def outreach_content_hash(subject, body):
 def send(db, identifier, daily_limit, idempotency_key=None):
     from services.sales_state import advance_sales
     from services.send_control import is_stopped
+    from services.suppression import suppression_reason
     key = idempotency_key if idempotency_key is not None else f'draft:{identifier}'
     if not isinstance(key, str) or not key.strip() or len(key) > 128:
         fail('无效发送幂等键')
@@ -402,6 +410,8 @@ def send(db, identifier, daily_limit, idempotency_key=None):
     item = row(db, '''SELECT d.*, c.email, c.verification AS contact_verification, c.do_not_contact, x.status AS company_status FROM outreach_drafts d JOIN contacts c ON c.id=d.contact_id JOIN companies x ON x.id=d.company_id WHERE d.id=?''', (identifier,))
     if item['status'] != 'approved' or item['company_status'] != 'qualified' or item['do_not_contact'] or not item['email'] or item['contact_verification'] != 'verified':
         fail('发送条件未满足（审批、资格、邮箱或停止联系）')
+    if suppression_reason(db, item['company_id'], item['email']):
+        fail('企业或邮箱在抑制名单，不能发送')
     if not db.execute("SELECT 1 FROM approval_records WHERE object_type='outreach' AND object_id=? AND decision='approved'", (identifier,)).fetchone():
         fail('缺少人工审批记录')
     if not item['approved_content_hash'] or item['approved_content_hash'] != outreach_content_hash(item['subject'], item['body']):
@@ -417,6 +427,8 @@ def send(db, identifier, daily_limit, idempotency_key=None):
     try:
         if load_settings().stop or is_stopped(db):
             fail('全局停止开关已启用')
+        if suppression_reason(db, item['company_id'], item['email']):
+            fail('企业或邮箱在抑制名单，不能发送')
         concurrent = db.execute('SELECT * FROM send_tasks WHERE draft_id=?',
                                 (identifier,)).fetchone()
         if concurrent:
@@ -453,6 +465,12 @@ def send(db, identifier, daily_limit, idempotency_key=None):
                        ('failed', 'global stop before SMTP', now(), task_id))
             advance_sales(db, identifier, 'suppressed', 'global_stop')
         fail('全局停止开关已启用；发送任务已停止')
+    if suppression_reason(db, item['company_id'], item['email']):
+        with db:
+            db.execute('UPDATE send_tasks SET status=?,error=?,updated_at=? WHERE task_id=?',
+                       ('failed', 'suppressed before SMTP', now(), task_id))
+            advance_sales(db, identifier, 'suppressed', 'suppression_list')
+        fail('企业或邮箱在抑制名单；发送任务已停止')
     try:
         submit_smtp(db, item)
     except Exception as exc:
@@ -474,6 +492,7 @@ def send(db, identifier, daily_limit, idempotency_key=None):
 
 
 def feedback(db, company_id, event, note):
+    from services.suppression import add_suppression
     row(db, 'SELECT id FROM companies WHERE id=?', (company_id,))
     if event not in ('reply_positive', 'reply_negative', 'opportunity', 'quote', 'won', 'lost', 'unsubscribe', 'bounce'):
         fail('无效反馈事件')
@@ -482,6 +501,9 @@ def feedback(db, company_id, event, note):
         db.execute('INSERT INTO system_feedback(company_id,note,created_at) VALUES(?,?,?)', (company_id, f'{event}: {note}', now()))
         if event in ('unsubscribe', 'reply_negative', 'bounce'):
             db.execute('UPDATE contacts SET do_not_contact=1 WHERE company_id=?', (company_id,))
+        if event == 'unsubscribe':
+            add_suppression(db, 'company', str(company_id), 'unsubscribe',
+                            f'feedback:{company_id}')
         if event == 'reply_positive':
             db.execute('INSERT INTO followup_tasks(company_id,note,created_at) VALUES(?,?,?)', (company_id, '人工处理正向回复并安排跟进', now()))
     return {'company_id': company_id, 'event': event, 'stopped': event in ('unsubscribe', 'reply_negative', 'bounce')}

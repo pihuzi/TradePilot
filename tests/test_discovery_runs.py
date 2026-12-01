@@ -57,7 +57,7 @@ class DiscoveryRunTests(SkillScenario):
                 db.execute('DROP TABLE discovery_runs')
                 db.execute('PRAGMA user_version=18')
             with connect(str(path)) as db:
-                self.assertEqual(db.execute('PRAGMA user_version').fetchone()[0], 25)
+                self.assertEqual(db.execute('PRAGMA user_version').fetchone()[0], 26)
                 self.assertEqual(db.execute('SELECT count(*) FROM discovery_runs').fetchone()[0], 0)
                 self.assertEqual(db.execute('SELECT count(*) FROM prospect_candidates').fetchone()[0], 1)
             self.assertTrue(Path(str(path) + '.pre-discovery-runs-v19.bak').exists())
