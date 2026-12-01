@@ -387,6 +387,7 @@ def outreach_content_hash(subject, body):
 
 def send(db, identifier, daily_limit, idempotency_key=None):
     from services.sales_state import advance_sales
+    from services.send_control import is_stopped
     key = idempotency_key if idempotency_key is not None else f'draft:{identifier}'
     if not isinstance(key, str) or not key.strip() or len(key) > 128:
         fail('无效发送幂等键')
@@ -407,13 +408,15 @@ def send(db, identifier, daily_limit, idempotency_key=None):
         fail('邮件内容已改变或历史审批缺少快照，请重新审批')
     if type(daily_limit) is not int or daily_limit < 1:
         fail('每日发送上限必须为正整数')
-    if load_settings().stop:
+    if load_settings().stop or is_stopped(db):
         fail('全局停止开关已启用')
     task_id = str(uuid.uuid4())
     if db.in_transaction:
         fail('发送前必须先提交其他数据库操作')
     db.execute('BEGIN IMMEDIATE')
     try:
+        if load_settings().stop or is_stopped(db):
+            fail('全局停止开关已启用')
         concurrent = db.execute('SELECT * FROM send_tasks WHERE draft_id=?',
                                 (identifier,)).fetchone()
         if concurrent:
@@ -444,6 +447,12 @@ def send(db, identifier, daily_limit, idempotency_key=None):
     except Exception:
         db.rollback()
         raise
+    if load_settings().stop or is_stopped(db):
+        with db:
+            db.execute('UPDATE send_tasks SET status=?,error=?,updated_at=? WHERE task_id=?',
+                       ('failed', 'global stop before SMTP', now(), task_id))
+            advance_sales(db, identifier, 'suppressed', 'global_stop')
+        fail('全局停止开关已启用；发送任务已停止')
     try:
         submit_smtp(db, item)
     except Exception as exc:
