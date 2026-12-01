@@ -111,6 +111,12 @@ def _execute(db, operation: str, data: dict):
     if operation == 'followup-list':
         from services.replies import followup_list
         return followup_list(db, data['company_id'])
+    if operation == 'followup-schedule':
+        from services.followup_reminders import schedule_followup
+        return schedule_followup(db, data['task_id'], data['due_at'], data['reason'])
+    if operation == 'followup-due':
+        from services.followup_reminders import due_followups
+        return due_followups(db, data.get('as_of'), data.get('company_id'))
     if operation == 'mailbox-sync':
         from providers.mailbox import sync_mailbox
         return sync_mailbox(db, data['company_id'], data['source'], data.get('limit', 50))

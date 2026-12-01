@@ -26,6 +26,7 @@ description: Use when 已审核资格客户、联系人来源和邮件正文. �
 4. 分类积极、拒绝、退订、询价、样品、技术和转介绍回复；生成待人工处理任务。报价、交期、样品承诺须人工决定，不自动回复。
    分类结果保存在每封 `inbound_replies` 中。已提交发送任务收到对应联系人的回复时，共享销售状态转为积极回复、拒绝、待跟进或退订；未识别内容保持未知并待人工分类。
    `followup-list` 按企业 ID 返回结构化人工任务，包含 `reply_id`、`action_type` 和 `status`；询价、样品、技术及转介绍均进入待办队列。
+   `followup-schedule` 为待办填写带时区的 `due_at` 和必填 `reason`；`followup-due` 按可选企业 ID 与评估时间查询逾期任务。查询仅返回待处理事项，不会发送邮件。
 5. 退订回复与退订反馈写入持久抑制名单，按邮箱及企业拦截后续联系人创建、草稿与发送。新联系人不能绕过企业级退订；仅人工审核过的合规处理流程可决定是否修改抑制记录。
 6. 授权邮件服务的退信结果用 `bounce-record` 导入，提供 `draft_id`、唯一 `event_id`、`kind=hard|soft`、`provider` 与带时区的 `occurred_at`。硬退信立即抑制发送时的邮箱地址；同一地址累计三次软退信后抑制。事件重复导入不重复处理。
 7. 用 `send-result` 和 `send_task_id` 查询提交状态、SMTP 接受状态与退信结果。`submitted` 只表示 SMTP 接受；没有独立投递结果时 `delivery_status=unknown`，不得表述为已送达。

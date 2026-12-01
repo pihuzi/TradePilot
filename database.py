@@ -11,7 +11,8 @@ from migrations import (company_master_v1, company_icp_v2, prospect_candidates_v
                         discovery_runs_v19, contact_source_v20, contact_email_v21,
                         sales_state_v22, outreach_approval_v23, send_tasks_v24,
                         send_control_v25, suppression_v26, bounces_v27,
-                        reply_evidence_v28, followup_tasks_v29)
+                        reply_evidence_v28, followup_tasks_v29,
+                        followup_due_v30)
 
 
 MIGRATIONS = (
@@ -44,6 +45,7 @@ MIGRATIONS = (
     (27, 'bounces-v27', bounces_v27),
     (28, 'reply-evidence-v28', reply_evidence_v28),
     (29, 'followup-tasks-v29', followup_tasks_v29),
+    (30, 'followup-due-v30', followup_due_v30),
 )
 LATEST_VERSION = MIGRATIONS[-1][0]
 
