@@ -71,6 +71,9 @@ def _execute(db, operation: str, data: dict):
     if operation == 'contact-enrich':
         from providers.contacts import enrich_contacts
         return enrich_contacts(db, data['company_id'], data['source'], data.get('limit', 10))
+    if operation == 'sales-state':
+        from services.sales_state import sales_state
+        return sales_state(db, data['draft_id'])
     if operation == 'contact-verify':
         return core.verify_contact(db, data['id'], data['reviewer'])
     if operation == 'contact-delivery-record':

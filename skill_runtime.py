@@ -22,6 +22,7 @@ CLI_SKILLS = {
     'report': '03-prospect-research',
     'contact-add': '04-outreach-followup', 'contact-verify': '04-outreach-followup',
     'contact-delivery-record': '04-outreach-followup',
+    'sales-state': '04-outreach-followup',
     'contact-enrich': '04-outreach-followup',
     'draft': '04-outreach-followup', 'draft-approve': '04-outreach-followup',
     'send': '04-outreach-followup',

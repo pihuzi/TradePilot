@@ -5,6 +5,7 @@ import json
 from services.core import row
 from services.evidence_service import evidence_record
 from services.scoring import calculate_scores
+from services.sales_state import company_sales_states
 
 PROFILE_FIELDS = ('products', 'services', 'processes', 'equipment', 'industries')
 
@@ -61,5 +62,6 @@ def research_report(db, company_id: int, rules_path=None) -> dict:
             'icp_match': {'icp_id': company['icp_id'], 'condition_evidence': criteria},
             'qualification': dict(qualification) if qualification else None,
             'scoring': calculate_scores(db, company_id, rules_path),
+            'sales': company_sales_states(db, company_id),
             'evidence': evidence, 'risks': risks, 'unknowns': unknowns,
             'next_step': next_step}

@@ -349,6 +349,7 @@ def verify_contact(db, identifier, reviewer):
 
 
 def draft(db, company_id, contact_id, subject, body):
+    from services.sales_state import start_sales_journey
     company = row(db, 'SELECT * FROM companies WHERE id=?', (company_id,))
     if company['status'] != 'qualified':
         fail('只有人工确认资格的企业可以生成触达草稿')
@@ -357,10 +358,12 @@ def draft(db, company_id, contact_id, subject, body):
         fail('联系人已停止联系')
     with db:
         identifier = db.execute('INSERT INTO outreach_drafts(company_id,contact_id,subject,body,created_at) VALUES(?,?,?,?,?)', (company_id, contact_id, require(subject, 'subject'), require(body, 'body'), now())).lastrowid
+        start_sales_journey(db, identifier, company_id, contact_id)
     return {'draft_id': identifier, 'status': 'pending', 'note': '正文由用户提供/审核，系统不自动编造企业事实'}
 
 
 def approve_draft(db, identifier, reviewer):
+    from services.sales_state import advance_sales
     item = row(db, '''SELECT d.*, c.do_not_contact, x.status AS company_status FROM outreach_drafts d JOIN contacts c ON c.id=d.contact_id JOIN companies x ON x.id=d.company_id WHERE d.id=?''', (identifier,))
     if item['status'] != 'pending' or item['do_not_contact'] or item['company_status'] != 'qualified':
         fail('草稿不可审批')
@@ -368,10 +371,12 @@ def approve_draft(db, identifier, reviewer):
         db.execute("UPDATE outreach_drafts SET status='approved' WHERE id=?", (identifier,))
         record_transition(db, 'draft', identifier, 'pending', 'approved')
         record_approval(db, 'outreach', identifier, 'approved', reviewer)
+        advance_sales(db, identifier, 'approved', f'approved_by:{reviewer}')
     return {'draft_id': identifier, 'status': 'approved'}
 
 
 def send(db, identifier, daily_limit):
+    from services.sales_state import advance_sales
     item = row(db, '''SELECT d.*, c.email, c.verification AS contact_verification, c.do_not_contact, x.status AS company_status FROM outreach_drafts d JOIN contacts c ON c.id=d.contact_id JOIN companies x ON x.id=d.company_id WHERE d.id=?''', (identifier,))
     if item['status'] != 'approved' or item['company_status'] != 'qualified' or item['do_not_contact'] or not item['email'] or item['contact_verification'] != 'verified':
         fail('发送条件未满足（审批、资格、邮箱或停止联系）')
@@ -384,6 +389,9 @@ def send(db, identifier, daily_limit):
         fail('全局停止开关已启用')
     submit_smtp(db, item)
     with db:
+        advance_sales(db, identifier, 'sending')
+        advance_sales(db, identifier, 'sent', 'smtp_accepted')
+        advance_sales(db, identifier, 'awaiting_reply')
         db.execute("UPDATE outreach_drafts SET status='sent' WHERE id=?", (identifier,))
         record_transition(db, 'draft', identifier, 'approved', 'sent')
         db.execute('INSERT INTO email_activities(draft_id,status,detail,created_at) VALUES(?,?,?,?)', (identifier, 'sent', 'SMTP accepted; delivery not guaranteed', now()))
