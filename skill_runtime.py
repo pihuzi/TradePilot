@@ -30,6 +30,7 @@ CLI_SKILLS = {
     'reply-evidence': '04-outreach-followup',
     'followup-list': '04-outreach-followup',
     'followup-schedule': '04-outreach-followup', 'followup-due': '04-outreach-followup',
+    'followup-confirm': '04-outreach-followup', 'followup-complete': '04-outreach-followup',
     'contact-enrich': '04-outreach-followup',
     'draft': '04-outreach-followup', 'draft-approve': '04-outreach-followup',
     'draft-generate': '04-outreach-followup',
