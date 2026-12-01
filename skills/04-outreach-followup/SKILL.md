@@ -23,6 +23,7 @@ description: Use when 已审核资格客户、联系人来源和邮件正文. �
 3. 通过 `reply-import` 导入已授权邮箱取得的回复；核对发件人是否属于该企业联系人，以消息 ID 去重并保存原文与时间。
    `mailbox-sync` 提供 `company_id`、`source.mailbox`、`source.authorized_by`、`source.kind` 和可选 `limit`。`local_mailbox` 可导入授权邮箱导出的 `items`；IMAP/API 通过同一 Provider 接口安装适配器。主控需核实授权人身份和邮箱访问权限。
 4. 分类积极、拒绝、退订、询价、样品、技术和转介绍回复；生成待人工处理任务。报价、交期、样品承诺须人工决定，不自动回复。
+   分类结果保存在每封 `inbound_replies` 中。已提交发送任务收到对应联系人的回复时，共享销售状态转为积极回复、拒绝、待跟进或退订；未识别内容保持未知并待人工分类。
 5. 退订回复与退订反馈写入持久抑制名单，按邮箱及企业拦截后续联系人创建、草稿与发送。新联系人不能绕过企业级退订；仅人工审核过的合规处理流程可决定是否修改抑制记录。
 6. 授权邮件服务的退信结果用 `bounce-record` 导入，提供 `draft_id`、唯一 `event_id`、`kind=hard|soft`、`provider` 与带时区的 `occurred_at`。硬退信立即抑制发送时的邮箱地址；同一地址累计三次软退信后抑制。事件重复导入不重复处理。
 7. 用 `send-result` 和 `send_task_id` 查询提交状态、SMTP 接受状态与退信结果。`submitted` 只表示 SMTP 接受；没有独立投递结果时 `delivery_status=unknown`，不得表述为已送达。

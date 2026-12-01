@@ -23,6 +23,7 @@ def classify_reply(subject, body):
 
 def import_reply(db, data):
     from services.suppression import add_suppression
+    from services.sales_state import advance_sales
     for key in ('company_id', 'message_id', 'from_email', 'subject', 'body', 'received_at'):
         if key not in data:
             raise ValueError(f'Missing reply field: {key}')
@@ -76,5 +77,18 @@ def import_reply(db, data):
             add_suppression(db, 'email', email, 'unsubscribe', f'inbound_reply:{reply_id}')
             add_suppression(db, 'company', str(data['company_id']),
                             'unsubscribe', f'inbound_reply:{reply_id}')
+        target = db.execute('''SELECT j.draft_id FROM sales_journeys j
+            JOIN send_tasks t ON t.draft_id=j.draft_id
+            WHERE j.company_id=? AND j.contact_id=?
+              AND j.status='awaiting_reply' AND t.status='submitted'
+            ORDER BY t.created_at DESC,j.draft_id DESC LIMIT 1''',
+            (data['company_id'], contact['id'])).fetchone()
+        transition = {'positive': 'positive_reply', 'quote': 'positive_reply',
+                      'sample': 'positive_reply', 'referral': 'positive_reply',
+                      'technical': 'follow_up_due', 'negative': 'negative_reply',
+                      'unsubscribe': 'unsubscribed'}.get(category)
+        if target and transition:
+            advance_sales(db, target['draft_id'], transition,
+                          f'inbound_reply:{reply_id}')
     return {'reply_id': reply_id, 'category': category, 'duplicate': False,
             'next_step': '人工核对分类和回复内容后处理' if category != 'unknown' else '人工分类并决定下一步'}
