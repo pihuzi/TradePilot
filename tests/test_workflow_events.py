@@ -50,7 +50,7 @@ class WorkflowEvents(unittest.TestCase):
             self.assertEqual(company_events, [('company', company, None, 'discovered'),
                                               ('company', company, 'discovered', 'pending_review'),
                                               ('company', company, 'pending_review', 'qualified')])
-            self.assertEqual(db.execute('PRAGMA user_version').fetchone()[0], 31)
+            self.assertEqual(db.execute('PRAGMA user_version').fetchone()[0], 32)
 
     def test_cli_approval_event_links_to_task(self):
         with tp.connect(self.path) as db:

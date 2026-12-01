@@ -28,6 +28,7 @@ description: Use when 已审核资格客户、联系人来源和邮件正文. �
    `followup-list` 按企业 ID 返回结构化人工任务，包含 `reply_id`、`action_type` 和 `status`；询价、样品、技术及转介绍均进入待办队列。
    `followup-schedule` 为待办填写带时区的 `due_at` 和必填 `reason`；`followup-due` 按可选企业 ID 与评估时间查询逾期任务。查询仅返回待处理事项，不会发送邮件。
    询价、样品和技术类任务需要 `followup-confirm` 保存人工决定、审核人及备注；`followup-complete` 仅在最近一次决定为 `approved` 后完成重要任务。确认任务不生成报价或自动回复，价格与交期仍由人工决定。
+   `opportunity-create` 由人工负责人从该企业的积极业务回复建立商机；`opportunity-update` 记录 `new → discovery → proposal → won/lost` 阶段，`opportunity-list` 按企业查询。商机保留来源回复 ID，不能由回复分类自动创建。
 5. 退订回复与退订反馈写入持久抑制名单，按邮箱及企业拦截后续联系人创建、草稿与发送。新联系人不能绕过企业级退订；仅人工审核过的合规处理流程可决定是否修改抑制记录。
 6. 授权邮件服务的退信结果用 `bounce-record` 导入，提供 `draft_id`、唯一 `event_id`、`kind=hard|soft`、`provider` 与带时区的 `occurred_at`。硬退信立即抑制发送时的邮箱地址；同一地址累计三次软退信后抑制。事件重复导入不重复处理。
 7. 用 `send-result` 和 `send_task_id` 查询提交状态、SMTP 接受状态与退信结果。`submitted` 只表示 SMTP 接受；没有独立投递结果时 `delivery_status=unknown`，不得表述为已送达。

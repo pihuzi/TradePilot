@@ -124,6 +124,17 @@ def _execute(db, operation: str, data: dict):
     if operation == 'followup-complete':
         from services.followup_approval import complete_followup
         return complete_followup(db, data['task_id'], data['reviewer'])
+    if operation == 'opportunity-create':
+        from services.opportunities import create_opportunity
+        return create_opportunity(db, data['company_id'], data['reply_id'],
+                                  data['owner'], data['title'])
+    if operation == 'opportunity-update':
+        from services.opportunities import update_opportunity
+        return update_opportunity(db, data['opportunity_id'], data['stage'],
+                                  data['reviewer'], data.get('note', ''))
+    if operation == 'opportunity-list':
+        from services.opportunities import list_opportunities
+        return list_opportunities(db, data['company_id'])
     if operation == 'mailbox-sync':
         from providers.mailbox import sync_mailbox
         return sync_mailbox(db, data['company_id'], data['source'], data.get('limit', 50))
