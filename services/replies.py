@@ -94,8 +94,11 @@ def import_reply(db, data):
             db.execute('INSERT INTO conversion_events(company_id,event,note,created_at) VALUES(?,?,?,?)',
                        (data['company_id'], event, f'inbound_reply:{reply_id}', now()))
         if category in ('positive', 'quote', 'sample', 'technical', 'referral'):
-            db.execute('INSERT INTO followup_tasks(company_id,note,created_at) VALUES(?,?,?)',
-                       (data['company_id'], f'人工处理 {category} 回复 #{reply_id}；不得自动承诺价格或交期', now()))
+            db.execute('''INSERT INTO followup_tasks
+                (company_id,note,created_at,reply_id,action_type) VALUES(?,?,?,?,?)''',
+                (data['company_id'],
+                 f'人工处理 {category} 回复 #{reply_id}；不得自动承诺价格或交期',
+                 now(), reply_id, category))
         if category in ('negative', 'unsubscribe'):
             db.execute('UPDATE contacts SET do_not_contact=1 WHERE id=?', (contact['id'],))
         if category == 'unsubscribe':
@@ -123,3 +126,10 @@ def reply_evidence(db, reply_id):
         WHERE t.task_id=? ORDER BY a.id''', (reply['send_task_id'],))]
         if reply['send_task_id'] else [])
     return {**dict(reply), 'reply_id': reply['id'], 'outbound_activities': activities}
+
+
+def followup_list(db, company_id):
+    if db.execute('SELECT 1 FROM companies WHERE id=?', (company_id,)).fetchone() is None:
+        raise ValueError('企业不存在')
+    return [dict(item) for item in db.execute('''SELECT * FROM followup_tasks
+        WHERE company_id=? ORDER BY id''', (company_id,))]

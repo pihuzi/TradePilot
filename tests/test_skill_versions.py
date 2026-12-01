@@ -29,7 +29,7 @@ class SkillVersions(unittest.TestCase):
             task_id = begin_task(db, 'test')
             begin_skill(db, task_id, BUSINESS_SKILLS[0], {})
             self.assertEqual(db.execute('SELECT skill_version FROM skill_runs').fetchone()[0], '1.0.0')
-            self.assertEqual(db.execute('PRAGMA user_version').fetchone()[0], 28)
+            self.assertEqual(db.execute('PRAGMA user_version').fetchone()[0], 29)
 
     def test_migration_marks_legacy_version_unknown(self):
         with sqlite3.connect(self.path) as db:
