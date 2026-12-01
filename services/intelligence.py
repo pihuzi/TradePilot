@@ -22,7 +22,8 @@ def acquisition_report(db, icp_id=None):
     funnel = {
         'candidates': candidates,
         'discovered': count(),
-        'researched': count(" AND e.source_type!='discovery'", 'JOIN evidence_records e ON e.company_id=c.id'),
+        'researched': count(" AND e.source_type!='discovery' AND e.verification='verified'",
+                            'JOIN evidence_records e ON e.company_id=c.id'),
         'qualified': count(" AND c.status='qualified'"),
         'contacted': count(" AND a.status='sent'", 'JOIN outreach_drafts d ON d.company_id=c.id JOIN email_activities a ON a.draft_id=d.id'),
         'replied': count(" AND (EXISTS(SELECT 1 FROM inbound_replies r WHERE r.company_id=c.id) OR EXISTS(SELECT 1 FROM conversion_events v WHERE v.company_id=c.id AND v.event IN ('reply_positive','reply_negative')))"),
@@ -30,7 +31,10 @@ def acquisition_report(db, icp_id=None):
     }
     rates = {
         'candidate_to_discovered': _ratio(funnel['discovered'], funnel['candidates']),
+        'discovered_to_researched': _ratio(funnel['researched'], funnel['discovered']),
+        'researched_to_qualified': _ratio(funnel['qualified'], funnel['researched']),
         'discovered_to_qualified': _ratio(funnel['qualified'], funnel['discovered']),
+        'qualified_to_contacted': _ratio(funnel['contacted'], funnel['qualified']),
         'contacted_to_replied': _ratio(funnel['replied'], funnel['contacted']),
         'replied_to_opportunity': _ratio(funnel['opportunities'], funnel['replied']),
     }
