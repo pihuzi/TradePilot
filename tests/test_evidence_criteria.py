@@ -60,7 +60,7 @@ class EvidenceCriteria(unittest.TestCase):
             db.execute("INSERT INTO companies(id,icp_id,name,website,domain,created_at,master_company_id) VALUES(1,1,'Example','https://example.org','example.org','2026-01-01',1)")
             db.execute("INSERT INTO evidence_records(id,company_id,claim,excerpt,source_url,source_type,collected_at,status,confidence,verification) VALUES(7,1,'Product','Belt','https://example.org/products','official_website','2026-01-02','observed','low','unverified')")
         with tp.connect(self.path) as db:
-            self.assertEqual(db.execute('PRAGMA user_version').fetchone()[0], 32)
+            self.assertEqual(db.execute('PRAGMA user_version').fetchone()[0], 33)
             self.assertEqual(db.execute('SELECT COUNT(*) FROM evidence_icp_criteria').fetchone()[0], 0)
             self.assertEqual(tp.report(db, 1)['evidence'][0]['related_icp_criteria'], [])
             self.assertEqual(db.execute('PRAGMA foreign_key_check').fetchall(), [])
