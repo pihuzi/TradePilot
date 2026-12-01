@@ -51,26 +51,41 @@ def acquisition_report(db, icp_id=None):
     cost = {'scope': 'global', 'known_usd': total_cost,
             'known_other_currencies': other_currencies, 'unknown_cost_calls': unknown_calls,
             'per_qualified': round(total_cost / global_qualified, 6) if global_qualified else None}
-    icps = db.execute('''SELECT id,version,status FROM icp_profiles
-        WHERE ? IS NULL OR id=? ORDER BY id''', (icp_id, icp_id)).fetchall()
+    versions = icp_version_effectiveness(db, icp_id)
     suggestions = []
-    for icp in icps:
-        sent = db.execute('''SELECT COUNT(DISTINCT c.id) FROM companies c
-            JOIN outreach_drafts d ON d.company_id=c.id
-            JOIN email_activities a ON a.draft_id=d.id AND a.status='sent'
-            WHERE c.icp_id=?''', (icp['id'],)).fetchone()[0]
-        positive = db.execute('''SELECT COUNT(DISTINCT c.id) FROM companies c
-            JOIN conversion_events v ON v.company_id=c.id AND v.event='reply_positive'
-            WHERE c.icp_id=?''', (icp['id'],)).fetchone()[0]
-        suggestions.append({'icp_id': icp['id'], 'version': icp['version'],
-            'status': 'pending_review', 'sent_companies': sent,
-            'positive_reply_companies': positive,
-            'positive_reply_rate': _ratio(positive, sent),
-            'suggestion': ('样本不足；继续采集真实触达与回复，不自动调整 ICP'
-                           if sent < 5 else '人工对照真实回复、来源质量与必要条件，审查下一版 ICP')})
+    for item in versions:
+        if icp_id is not None and item['icp_id'] != icp_id:
+            continue
+        leader = next((version for version in versions
+            if version['supplier_id'] == item['supplier_id']
+            and version['assessment'] == 'observed_leader'), None)
+        if item['assessment'] == 'sample_insufficient':
+            action = 'collect_more_feedback'
+            advice = '样本不足；继续收集真实触达和回复，再审查 ICP 条件'
+        elif item['assessment'] == 'observed_leader':
+            action = 'retain_version'
+            advice = '当前版本正向回复率在可比较版本中领先；人工复核后保留现有画像'
+        elif leader:
+            action = 'review_against_leader'
+            advice = f"对照第 {leader['version']} 版的国家、行业、角色及条件，人工审查调整"
+        else:
+            action = 'review_criteria'
+            advice = '对照真实回复与资格结果，人工审查 ICP 条件'
+        suggestions.append({'icp_id': item['icp_id'], 'version': item['version'],
+            'status': 'pending_review', 'approval_required': True,
+            'recommended_action': action,
+            'comparison_icp_id': leader['icp_id'] if leader and action == 'review_against_leader' else None,
+            'sent_companies': item['contacted'],
+            'positive_reply_companies': item['positive_replies'],
+            'positive_reply_rate': item['positive_reply_rate'],
+            'basis': {'qualified': item['qualified'], 'contacted': item['contacted'],
+                      'positive_replies': item['positive_replies'],
+                      'positive_reply_rate': item['positive_reply_rate'],
+                      'opportunities': item['opportunities']},
+            'suggestion': advice})
     return {'icp_id': icp_id, 'funnel': funnel, 'conversion_rates': rates,
             'source_quality': sources,
             'provider_effectiveness': provider_effectiveness(db, icp_id),
-            'icp_version_effectiveness': icp_version_effectiveness(db, icp_id),
+            'icp_version_effectiveness': versions,
             'cost': cost, 'icp_suggestions': suggestions,
             'note': '候选不等于合格客户；来源统计仅涵盖有 candidate_sources 的候选'}
