@@ -33,7 +33,9 @@ def periodic_acquisition_report(db, start, end, icp_id=None):
             AND e.source_type<>'discovery' AND e.verification='verified') AS researched,
         EXISTS(SELECT 1 FROM outreach_drafts d JOIN email_activities a ON a.draft_id=d.id
             WHERE d.company_id=c.id AND a.status='sent') AS contacted,
-        EXISTS(SELECT 1 FROM inbound_replies r WHERE r.company_id=c.id) AS replied,
+        (EXISTS(SELECT 1 FROM inbound_replies r WHERE r.company_id=c.id)
+         OR EXISTS(SELECT 1 FROM conversion_events v WHERE v.company_id=c.id
+            AND v.event IN ('reply_positive','reply_negative'))) AS replied,
         EXISTS(SELECT 1 FROM conversion_events v WHERE v.company_id=c.id
             AND v.event='opportunity') AS opportunity
         FROM companies c WHERE c.created_at>=? AND c.created_at<?
@@ -47,6 +49,7 @@ def periodic_acquisition_report(db, start, end, icp_id=None):
     stages = ('discovered', 'researched', 'qualified', 'contacted', 'replied', 'opportunities')
     rates = {f'{left}_to_{right}': _rate(funnel[right], funnel[left])
              for left, right in zip(stages, stages[1:])}
+    rates['replied_to_opportunity'] = rates.pop('replied_to_opportunities')
     rates['discovered_to_qualified'] = _rate(funnel['qualified'], funnel['discovered'])
     cost = acquisition_cost(db, funnel['qualified'], start=lower, end=upper)
     cost['scope'] = 'period_global' if icp_id is None else 'period_global_cost_icp_cohort'
