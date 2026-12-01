@@ -42,6 +42,10 @@ def import_reply(db, data):
         raise ValueError('from_email is invalid')
     if not isinstance(data['subject'], str) or not isinstance(data['body'], str) or len(data['body']) > 100_000:
         raise ValueError('subject/body must be text; body max 100000 characters')
+    raw_message = data.get('raw_message')
+    if raw_message is not None and (not isinstance(raw_message, str)
+                                    or len(raw_message) > 200_000):
+        raise ValueError('raw_message must be text; max 200000 characters')
     received_at = data['received_at']
     try:
         parsed = datetime.fromisoformat(received_at.replace('Z', '+00:00'))
@@ -53,16 +57,37 @@ def import_reply(db, data):
                          (data['company_id'], email)).fetchone()
     if contact is None:
         raise ValueError('Reply sender must match a known company contact')
+    explicit_task_id = data.get('send_task_id')
+    if explicit_task_id is not None:
+        target = db.execute('''SELECT t.task_id,t.draft_id,j.status AS sales_status
+            FROM send_tasks t JOIN sales_journeys j ON j.draft_id=t.draft_id
+            WHERE t.task_id=? AND j.company_id=? AND j.contact_id=?
+              AND lower(t.recipient_email)=lower(?) AND t.status='submitted' ''',
+            (explicit_task_id, data['company_id'], contact['id'], email)).fetchone()
+        if target is None:
+            raise ValueError('回复引用的发送任务与企业或联系人不匹配')
+        association_method = 'explicit'
+    else:
+        target = db.execute('''SELECT t.task_id,t.draft_id,j.status AS sales_status
+            FROM send_tasks t JOIN sales_journeys j ON j.draft_id=t.draft_id
+            WHERE j.company_id=? AND j.contact_id=?
+              AND lower(t.recipient_email)=lower(?) AND t.status='submitted'
+            ORDER BY t.created_at DESC,j.draft_id DESC LIMIT 1''',
+            (data['company_id'], contact['id'], email)).fetchone()
+        association_method = 'latest_contact_send' if target else None
     category = classify_reply(data['subject'], data['body'])
     provider = data.get('source_provider', 'manual_import')
     if not isinstance(provider, str) or not provider.strip():
         raise ValueError('source_provider must be nonempty')
     with db:
         reply_id = db.execute('''INSERT INTO inbound_replies(company_id,contact_id,message_id,
-            source_provider,from_email,subject,body,category,received_at,imported_at)
-            VALUES(?,?,?,?,?,?,?,?,?,?)''',
+            source_provider,from_email,subject,body,category,received_at,imported_at,
+            raw_message,send_task_id,association_method)
+            VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)''',
             (data['company_id'], contact['id'], message_id.strip(), provider, email,
-             data['subject'], data['body'], category, received_at, now())).lastrowid
+             data['subject'], data['body'], category, received_at, now(),
+             raw_message, target['task_id'] if target else None,
+             association_method)).lastrowid
         event = {'positive': 'reply_positive', 'negative': 'reply_negative',
                  'unsubscribe': 'unsubscribe', 'quote': 'quote'}.get(category)
         if event:
@@ -77,18 +102,24 @@ def import_reply(db, data):
             add_suppression(db, 'email', email, 'unsubscribe', f'inbound_reply:{reply_id}')
             add_suppression(db, 'company', str(data['company_id']),
                             'unsubscribe', f'inbound_reply:{reply_id}')
-        target = db.execute('''SELECT j.draft_id FROM sales_journeys j
-            JOIN send_tasks t ON t.draft_id=j.draft_id
-            WHERE j.company_id=? AND j.contact_id=?
-              AND j.status='awaiting_reply' AND t.status='submitted'
-            ORDER BY t.created_at DESC,j.draft_id DESC LIMIT 1''',
-            (data['company_id'], contact['id'])).fetchone()
         transition = {'positive': 'positive_reply', 'quote': 'positive_reply',
                       'sample': 'positive_reply', 'referral': 'positive_reply',
                       'technical': 'follow_up_due', 'negative': 'negative_reply',
                       'unsubscribe': 'unsubscribed'}.get(category)
-        if target and transition:
+        if target and target['sales_status'] == 'awaiting_reply' and transition:
             advance_sales(db, target['draft_id'], transition,
                           f'inbound_reply:{reply_id}')
     return {'reply_id': reply_id, 'category': category, 'duplicate': False,
             'next_step': '人工核对分类和回复内容后处理' if category != 'unknown' else '人工分类并决定下一步'}
+
+
+def reply_evidence(db, reply_id):
+    reply = db.execute('SELECT * FROM inbound_replies WHERE id=?',
+                       (reply_id,)).fetchone()
+    if reply is None:
+        raise ValueError('回复不存在')
+    activities = ([dict(item) for item in db.execute('''SELECT a.id,a.status,a.detail,a.created_at
+        FROM email_activities a JOIN send_tasks t ON t.draft_id=a.draft_id
+        WHERE t.task_id=? ORDER BY a.id''', (reply['send_task_id'],))]
+        if reply['send_task_id'] else [])
+    return {**dict(reply), 'reply_id': reply['id'], 'outbound_activities': activities}

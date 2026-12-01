@@ -105,6 +105,9 @@ def _execute(db, operation: str, data: dict):
     if operation == 'reply-import':
         from services.replies import import_reply
         return import_reply(db, data)
+    if operation == 'reply-evidence':
+        from services.replies import reply_evidence
+        return reply_evidence(db, data['reply_id'])
     if operation == 'mailbox-sync':
         from providers.mailbox import sync_mailbox
         return sync_mailbox(db, data['company_id'], data['source'], data.get('limit', 50))
