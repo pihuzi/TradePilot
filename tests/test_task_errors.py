@@ -37,7 +37,7 @@ class TaskErrors(unittest.TestCase):
             retry = db.execute('''SELECT retry_of_task_id,retry_count,status
                 FROM task_runs WHERE task_id!=?''', (task[0],)).fetchone()
             self.assertEqual(retry, (task[0], 1, 'failed'))
-            self.assertEqual(db.execute('PRAGMA user_version').fetchone()[0], 22)
+            self.assertEqual(db.execute('PRAGMA user_version').fetchone()[0], 23)
 
     def test_retry_rejects_other_command_and_send(self):
         first = subprocess.run([*self.cli, 'icp-create', 'missing.json'],

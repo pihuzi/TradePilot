@@ -16,6 +16,7 @@ description: Use when 已审核资格客户、联系人来源和邮件正文. �
    使用 `contact-enrich` 并提供 `company_id`、`source`、可选 `limit`（1～50）获取待核实候选。`source.kind=local_contacts` 可读取 `source.items`；Apollo、Hunter 需要安装并注册受授权的适配器后才能调用。更换供应商仍使用相同 Skill 操作。核实后用 `contact-add` 保存，不把补全结果自动写成已核验联系人。
 2. 使用已核实的研究信息准备邮件正文，调用 `draft` 创建待审批草稿；人工审核后用 `draft-approve`，再由 `send` 检查资格、邮箱、审批记录、每日上限和停止开关。
    可用 `draft-generate` 提供 `company_id`、`contact_id` 和 1～3 个已人工核验的业务 `evidence_ids` 生成待审批草稿。生成内容引用原文和 URL，只询问相关性，不推断采购需求或承诺价格。
+   审批将主题和正文摘要写入草稿；发送前核对摘要与人工审批记录。草稿获批后若修改邮件内容，须再次调用 `draft-approve` 人工审阅，旧审批不会覆盖新内容。
 3. 通过 `reply-import` 导入已授权邮箱取得的回复；核对发件人是否属于该企业联系人，以消息 ID 去重并保存原文与时间。
 4. 分类积极、拒绝、退订、询价、样品、技术和转介绍回复；生成待人工处理任务。报价、交期、样品承诺须人工决定，不自动回复。
 

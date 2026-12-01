@@ -39,7 +39,7 @@ class CallCosts(unittest.TestCase):
             self.assertEqual(summary['unknown_cost_calls'], 1)
             self.assertEqual(summary['known_cost_by_currency'], {'EUR': 2, 'USD': 1.25})
             self.assertEqual(summary['providers'], ['directory_api', 'model_api', 'regional_api'])
-            self.assertEqual(db.execute('PRAGMA user_version').fetchone()[0], 22)
+            self.assertEqual(db.execute('PRAGMA user_version').fetchone()[0], 23)
         result = subprocess.run([sys.executable, str(Path(tp.__file__)), '--db', self.path,
                                  'task-cost', task_id], capture_output=True, text=True)
         self.assertEqual(result.returncode, 0, result.stderr)

@@ -9,7 +9,7 @@ from migrations import (company_master_v1, company_icp_v2, prospect_candidates_v
                         call_usage_v13, skill_version_v14, candidate_sources_v15,
                         inbound_replies_v16, candidate_signals_v17, paid_discovery_v18,
                         discovery_runs_v19, contact_source_v20, contact_email_v21,
-                        sales_state_v22)
+                        sales_state_v22, outreach_approval_v23)
 
 
 MIGRATIONS = (
@@ -35,6 +35,7 @@ MIGRATIONS = (
     (20, 'contact-source-v20', contact_source_v20),
     (21, 'contact-email-v21', contact_email_v21),
     (22, 'sales-state-v22', sales_state_v22),
+    (23, 'outreach-approval-v23', outreach_approval_v23),
 )
 LATEST_VERSION = MIGRATIONS[-1][0]
 

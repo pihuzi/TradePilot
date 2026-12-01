@@ -1,5 +1,6 @@
 """TradePilot business services used by CLI and chat workflows."""
 from contextlib import nullcontext
+import hashlib
 import json
 import re
 import xml.etree.ElementTree as ET
@@ -365,14 +366,22 @@ def draft(db, company_id, contact_id, subject, body):
 def approve_draft(db, identifier, reviewer):
     from services.sales_state import advance_sales
     item = row(db, '''SELECT d.*, c.do_not_contact, x.status AS company_status FROM outreach_drafts d JOIN contacts c ON c.id=d.contact_id JOIN companies x ON x.id=d.company_id WHERE d.id=?''', (identifier,))
-    if item['status'] != 'pending' or item['do_not_contact'] or item['company_status'] != 'qualified':
+    if item['status'] not in ('pending', 'approved') or item['do_not_contact'] or item['company_status'] != 'qualified':
         fail('草稿不可审批')
+    digest = outreach_content_hash(item['subject'], item['body'])
     with db:
-        db.execute("UPDATE outreach_drafts SET status='approved' WHERE id=?", (identifier,))
-        record_transition(db, 'draft', identifier, 'pending', 'approved')
+        db.execute("UPDATE outreach_drafts SET status='approved',approved_content_hash=? WHERE id=?",
+                   (digest, identifier))
+        if item['status'] == 'pending':
+            record_transition(db, 'draft', identifier, 'pending', 'approved')
+            advance_sales(db, identifier, 'approved', f'approved_by:{reviewer}')
         record_approval(db, 'outreach', identifier, 'approved', reviewer)
-        advance_sales(db, identifier, 'approved', f'approved_by:{reviewer}')
-    return {'draft_id': identifier, 'status': 'approved'}
+    return {'draft_id': identifier, 'status': 'approved', 'approval_hash': digest}
+
+
+def outreach_content_hash(subject, body):
+    payload = json.dumps([subject, body], ensure_ascii=False, separators=(',', ':'))
+    return hashlib.sha256(payload.encode('utf-8')).hexdigest()
 
 
 def send(db, identifier, daily_limit):
@@ -382,6 +391,8 @@ def send(db, identifier, daily_limit):
         fail('发送条件未满足（审批、资格、邮箱或停止联系）')
     if not db.execute("SELECT 1 FROM approval_records WHERE object_type='outreach' AND object_id=? AND decision='approved'", (identifier,)).fetchone():
         fail('缺少人工审批记录')
+    if not item['approved_content_hash'] or item['approved_content_hash'] != outreach_content_hash(item['subject'], item['body']):
+        fail('邮件内容已改变或历史审批缺少快照，请重新审批')
     count = db.execute("SELECT COUNT(*) FROM email_activities WHERE status='sent' AND created_at>=?", (datetime.now(timezone.utc).date().isoformat(),)).fetchone()[0]
     if count >= daily_limit:
         fail('已达到每日发送上限')
