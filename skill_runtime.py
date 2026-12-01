@@ -25,6 +25,7 @@ CLI_SKILLS = {
     'sales-state': '04-outreach-followup',
     'contact-enrich': '04-outreach-followup',
     'draft': '04-outreach-followup', 'draft-approve': '04-outreach-followup',
+    'draft-generate': '04-outreach-followup',
     'send': '04-outreach-followup',
     'reply-import': '04-outreach-followup',
     'feedback': '05-acquisition-intelligence', 'enrich-authorize': '05-acquisition-intelligence',

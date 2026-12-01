@@ -83,6 +83,10 @@ def _execute(db, operation: str, data: dict):
     if operation == 'draft':
         draft = data['draft']
         return core.draft(db, data['company_id'], data['contact_id'], draft.get('subject'), draft.get('body'))
+    if operation == 'draft-generate':
+        from services.outreach_template import generate_outreach_draft
+        return generate_outreach_draft(db, data['company_id'], data['contact_id'],
+                                       data['evidence_ids'])
     if operation == 'draft-approve':
         return core.approve_draft(db, data['id'], data['reviewer'])
     if operation == 'send':
