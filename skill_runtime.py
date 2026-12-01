@@ -41,6 +41,7 @@ CLI_SKILLS = {
     'feedback': '05-acquisition-intelligence', 'enrich-authorize': '05-acquisition-intelligence',
     'stats': '05-acquisition-intelligence',
     'report-acquisition': '05-acquisition-intelligence',
+    'report-acquisition-period': '05-acquisition-intelligence',
     'task-cost': '05-acquisition-intelligence',
 }
 

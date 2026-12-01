@@ -148,6 +148,9 @@ def _execute(db, operation: str, data: dict):
     if operation == 'report-acquisition':
         from services.intelligence import acquisition_report
         return acquisition_report(db, data.get('icp_id'))
+    if operation == 'report-acquisition-period':
+        from services.periodic_acquisition import periodic_acquisition_report
+        return periodic_acquisition_report(db, data['start'], data['end'], data.get('icp_id'))
     if operation == 'task-cost':
         from call_costs import task_cost
         return task_cost(db, data['target_task_id'])

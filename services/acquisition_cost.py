@@ -14,11 +14,13 @@ def _category(provider, model):
     return 'unclassified'
 
 
-def acquisition_cost(db, qualified_count):
+def acquisition_cost(db, qualified_count, *, start=None, end=None):
     categories = {name: {'known_usd': 0, 'known_other_currencies': {},
                          'unknown_cost_calls': 0, 'call_count': 0}
                   for name in ('search', 'data', 'model', 'email', 'unclassified')}
-    for row in db.execute('SELECT provider,model,call_count,amount,currency FROM call_usage'):
+    for row in db.execute('''SELECT provider,model,call_count,amount,currency FROM call_usage
+        WHERE (? IS NULL OR created_at>=?) AND (? IS NULL OR created_at<?)''',
+        (start, start, end, end)):
         item = categories[_category(row['provider'], row['model'])]
         item['call_count'] += row['call_count']
         if row['amount'] is None:
@@ -30,7 +32,9 @@ def acquisition_cost(db, qualified_count):
             item['known_other_currencies'][currency] = (
                 item['known_other_currencies'].get(currency, 0) + row['amount'])
     # Legacy records have no currency field; their existing report treats them as USD.
-    for row in db.execute('SELECT provider,amount FROM cost_records'):
+    for row in db.execute('''SELECT provider,amount FROM cost_records
+        WHERE (? IS NULL OR created_at>=?) AND (? IS NULL OR created_at<?)''',
+        (start, start, end, end)):
         categories[_category(row['provider'], None)]['known_usd'] += row['amount']
     other = {}
     for item in categories.values():
