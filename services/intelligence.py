@@ -2,6 +2,7 @@
 
 from services.source_quality import source_quality, provider_effectiveness
 from services.icp_effectiveness import icp_version_effectiveness
+from services.acquisition_cost import acquisition_cost
 
 
 def _ratio(numerator, denominator):
@@ -40,17 +41,12 @@ def acquisition_report(db, icp_id=None):
         'replied_to_opportunity': _ratio(funnel['opportunities'], funnel['replied']),
     }
     sources = source_quality(db, icp_id)
-    legacy_cost = db.execute('SELECT COALESCE(SUM(amount),0) FROM cost_records').fetchone()[0]
-    metered_cost = db.execute("SELECT COALESCE(SUM(amount),0) FROM call_usage WHERE currency='USD'").fetchone()[0]
-    unknown_calls = db.execute('SELECT COALESCE(SUM(call_count),0) FROM call_usage WHERE amount IS NULL').fetchone()[0]
-    other_currencies = {row['currency']: row['amount'] for row in db.execute('''
-        SELECT currency,SUM(amount) AS amount FROM call_usage
-        WHERE amount IS NOT NULL AND currency!='USD' GROUP BY currency''')}
-    total_cost = round(legacy_cost + metered_cost, 6)
-    global_qualified = funnel['qualified'] if icp_id is None else None
-    cost = {'scope': 'global', 'known_usd': total_cost,
-            'known_other_currencies': other_currencies, 'unknown_cost_calls': unknown_calls,
-            'per_qualified': round(total_cost / global_qualified, 6) if global_qualified else None}
+    global_qualified = db.execute("SELECT COUNT(*) FROM companies WHERE status='qualified'").fetchone()[0]
+    cost = acquisition_cost(db, global_qualified)
+    if icp_id is not None:
+        cost['per_qualified'] = None
+        cost['per_qualified_known_usd'] = None
+        cost['qualified_companies'] = None
     versions = icp_version_effectiveness(db, icp_id)
     suggestions = []
     for item in versions:
