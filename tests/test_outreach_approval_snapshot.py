@@ -42,7 +42,7 @@ class OutreachApprovalSnapshotTests(SkillScenario):
         self.assertNotEqual(renewed['approval_hash'], approved['approval_hash'])
         with patch.object(core, 'submit_smtp') as transport:
             sent = core.send(self.db, self.draft_id, 20)
-            self.assertEqual(sent['status'], 'sent')
+            self.assertEqual(sent['status'], 'submitted')
             transport.assert_called_once()
 
 

@@ -1,6 +1,7 @@
 """TradePilot business services used by CLI and chat workflows."""
 from contextlib import nullcontext
 import hashlib
+import uuid
 import json
 import re
 import xml.etree.ElementTree as ET
@@ -384,8 +385,19 @@ def outreach_content_hash(subject, body):
     return hashlib.sha256(payload.encode('utf-8')).hexdigest()
 
 
-def send(db, identifier, daily_limit):
+def send(db, identifier, daily_limit, idempotency_key=None):
     from services.sales_state import advance_sales
+    key = idempotency_key if idempotency_key is not None else f'draft:{identifier}'
+    if not isinstance(key, str) or not key.strip() or len(key) > 128:
+        fail('无效发送幂等键')
+    existing = db.execute('SELECT * FROM send_tasks WHERE draft_id=?',
+                          (identifier,)).fetchone()
+    if existing:
+        if existing['idempotency_key'] != key:
+            fail('该草稿已绑定不同发送幂等键')
+        return {'draft_id': identifier, 'send_task_id': existing['task_id'],
+                'idempotency_key': key, 'status': existing['status'],
+                'duplicate': True, 'note': '读取已有发送任务；不会自动重试'}
     item = row(db, '''SELECT d.*, c.email, c.verification AS contact_verification, c.do_not_contact, x.status AS company_status FROM outreach_drafts d JOIN contacts c ON c.id=d.contact_id JOIN companies x ON x.id=d.company_id WHERE d.id=?''', (identifier,))
     if item['status'] != 'approved' or item['company_status'] != 'qualified' or item['do_not_contact'] or not item['email'] or item['contact_verification'] != 'verified':
         fail('发送条件未满足（审批、资格、邮箱或停止联系）')
@@ -398,15 +410,30 @@ def send(db, identifier, daily_limit):
         fail('已达到每日发送上限')
     if load_settings().stop:
         fail('全局停止开关已启用')
-    submit_smtp(db, item)
+    task_id = str(uuid.uuid4())
     with db:
+        db.execute('''INSERT INTO send_tasks
+            (task_id,draft_id,idempotency_key,status,created_at,updated_at)
+            VALUES(?,?,?,?,?,?)''', (task_id, identifier, key, 'sending', now(), now()))
         advance_sales(db, identifier, 'sending')
+    try:
+        submit_smtp(db, item)
+    except Exception as exc:
+        with db:
+            db.execute('UPDATE send_tasks SET status=?,error=?,updated_at=? WHERE task_id=?',
+                       ('uncertain', str(exc)[:500], now(), task_id))
+        raise
+    with db:
+        db.execute('UPDATE send_tasks SET status=?,updated_at=? WHERE task_id=?',
+                   ('submitted', now(), task_id))
         advance_sales(db, identifier, 'sent', 'smtp_accepted')
         advance_sales(db, identifier, 'awaiting_reply')
         db.execute("UPDATE outreach_drafts SET status='sent' WHERE id=?", (identifier,))
         record_transition(db, 'draft', identifier, 'approved', 'sent')
         db.execute('INSERT INTO email_activities(draft_id,status,detail,created_at) VALUES(?,?,?,?)', (identifier, 'sent', 'SMTP accepted; delivery not guaranteed', now()))
-    return {'draft_id': identifier, 'status': 'sent', 'note': 'SMTP 接受邮件，不代表实际送达'}
+    return {'draft_id': identifier, 'send_task_id': task_id, 'idempotency_key': key,
+            'status': 'submitted', 'duplicate': False,
+            'note': 'SMTP 接受邮件，不代表实际送达'}
 
 
 def feedback(db, company_id, event, note):

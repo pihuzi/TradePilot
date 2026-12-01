@@ -90,7 +90,8 @@ def _execute(db, operation: str, data: dict):
     if operation == 'draft-approve':
         return core.approve_draft(db, data['id'], data['reviewer'])
     if operation == 'send':
-        return core.send(db, data['id'], data.get('daily_limit', 20))
+        return core.send(db, data['id'], data.get('daily_limit', 20),
+                         data.get('idempotency_key'))
     if operation == 'reply-import':
         from services.replies import import_reply
         return import_reply(db, data)
