@@ -95,6 +95,10 @@ def _execute(db, operation: str, data: dict):
     if operation in ('send-stop', 'send-resume'):
         from services.send_control import set_send_stop
         return set_send_stop(db, operation == 'send-stop', data['reviewer'])
+    if operation == 'bounce-record':
+        from services.bounces import record_bounce
+        return record_bounce(db, data['draft_id'], data['event_id'],
+                             data['kind'], data['provider'], data['occurred_at'])
     if operation == 'reply-import':
         from services.replies import import_reply
         return import_reply(db, data)

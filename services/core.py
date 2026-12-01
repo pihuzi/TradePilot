@@ -452,8 +452,9 @@ def send(db, identifier, daily_limit, idempotency_key=None):
                       (key,)).fetchone():
             fail('发送幂等键已用于其他草稿')
         db.execute('''INSERT INTO send_tasks
-            (task_id,draft_id,idempotency_key,status,created_at,updated_at)
-            VALUES(?,?,?,?,?,?)''', (task_id, identifier, key, 'sending', now(), now()))
+            (task_id,draft_id,idempotency_key,status,recipient_email,created_at,updated_at)
+            VALUES(?,?,?,?,?,?,?)''', (task_id, identifier, key, 'sending',
+                                       item['email'], now(), now()))
         advance_sales(db, identifier, 'sending')
         db.commit()
     except Exception:

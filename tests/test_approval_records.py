@@ -45,7 +45,7 @@ class ApprovalRecords(unittest.TestCase):
             self.assertEqual(len(rows), 1)
             self.assertEqual(tuple(rows[0])[:4], ('candidate', candidate, 'promoted', 'Bob'))
             self.assertTrue(rows[0]['created_at'])
-            self.assertEqual(db.execute('PRAGMA user_version').fetchone()[0], 26)
+            self.assertEqual(db.execute('PRAGMA user_version').fetchone()[0], 27)
 
     def test_cli_approval_links_execution_task(self):
         with tp.connect(self.path) as db:

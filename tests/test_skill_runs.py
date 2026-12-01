@@ -36,7 +36,7 @@ class SkillRuns(unittest.TestCase):
             self.assertEqual(rec[4:6], ('completed', 'cli.icp-create'))
             self.assertEqual(json.loads(rec[2])['file'], str(profile))
             self.assertEqual(json.loads(rec[3])['icp_id'], json.loads(result.stdout)['icp_id'])
-            self.assertEqual(db.execute('PRAGMA user_version').fetchone()[0], 26)
+            self.assertEqual(db.execute('PRAGMA user_version').fetchone()[0], 27)
 
     def test_chat_reply_records_stage_and_failure(self):
         with tp.connect(self.path) as db:
