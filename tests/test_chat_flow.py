@@ -61,6 +61,7 @@ class ChatFlow(unittest.TestCase):
         self.assertEqual(tp.stats(self.db)['qualified'], 1)
         self.assertEqual(tp.stats(self.db)['sent'], 0)
         self.assertEqual(self.call('status')['stage'], 'done')
+        self.assertEqual(self.db.execute("SELECT COUNT(*) FROM skill_runs WHERE skill_name='05-acquisition-intelligence' AND status='completed'").fetchone()[0], 1)
 
     def test_pause_is_stable_and_restarts_with_new_run(self):
         self.profile()
@@ -121,12 +122,19 @@ class ChatFlow(unittest.TestCase):
     def test_message_entry_routes_explicit_commands_and_stage_answers(self):
         result = self.call('message', '开始开发客户')
         self.assertEqual(result['stage'], 'supplier')
+        self.assertEqual(result['chat_route']['skill_name'], '01-market-icp')
         result = self.call('message', 'Factory')
         self.assertEqual(result['stage'], 'product')
-        self.assertEqual(self.call('message', '查看进度')['stage'], 'product')
+        self.assertEqual(result['chat_route']['skill_name'], '01-market-icp')
+        status = self.call('message', '查看进度')
+        self.assertEqual(status['stage'], 'product')
+        self.assertIsNone(status['chat_route']['skill_name'])
         self.assertEqual(self.call('message', '继续开发客户')['stage'], 'product')
         self.assertEqual(self.db.execute('SELECT COUNT(*) FROM chat_runs').fetchone()[0], 1)
         self.assertEqual(self.db.execute("SELECT COUNT(*) FROM model_route_decisions WHERE operation='chat.step' AND engine='rules' AND status='completed'").fetchone()[0], 4)
+        self.assertEqual(self.db.execute('SELECT COUNT(*) FROM skill_runs').fetchone()[0], 2)
+        self.assertNotIn('Factory', self.db.execute(
+            'SELECT input_json FROM skill_runs ORDER BY created_at DESC LIMIT 1').fetchone()[0])
 
     def test_unclear_message_keeps_approval_stage(self):
         from providers.jev_provider import JevError
@@ -138,7 +146,16 @@ class ChatFlow(unittest.TestCase):
             result = self.call('message', '请帮我判断是否应该确认')
         self.assertEqual(result['stage'], 'icp_approval')
         self.assertIsNotNone(result.get('intent_advice'))
+        self.assertEqual(result['chat_route']['intent'], 'clarify')
+        self.assertEqual(result['chat_route']['skill_name'], '01-market-icp')
         self.assertEqual(self.call('status')['stage'], 'icp_approval')
+
+    def test_message_dispatches_to_stage_skill_across_business_flow(self):
+        self.profile()
+        candidate = self.call('message', '暂停')
+        self.assertEqual(candidate['chat_route']['skill_name'], '02-prospect-discovery')
+        self.assertEqual(candidate['stage'], 'candidate_choice')
+        self.assertEqual(candidate['chat_route']['intent'], 'stage_reply')
 
 
 if __name__ == '__main__':

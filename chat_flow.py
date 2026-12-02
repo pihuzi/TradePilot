@@ -8,8 +8,8 @@ from pathlib import Path
 
 import tradepilot as tp
 import wizard
-from task_runtime import begin_task, finish_task
-from skill_runtime import STAGE_SKILLS, begin_skill, finish_skill
+from task_runtime import begin_task, current_task_id, finish_task
+from skill_runtime import begin_skill, finish_skill
 from config.settings import load_settings
 
 QUESTIONS = {
@@ -110,7 +110,14 @@ def complete(db, run, output):
     state = run['state']
     # Reuse report export without the interactive wizard.
     export_run = {'id': run['id'], 'stage': 'export', 'state': {'icp_id': state['icp_id'], 'company_ids': state.get('company_ids', [])}}
-    folder = wizard.export(db, export_run, output, persist=False)
+    export_skill_id = begin_skill(db, current_task_id(), '05-acquisition-intelligence',
+                                  {'stage': 'export', 'run_id': run['id']})
+    try:
+        folder = wizard.export(db, export_run, output, persist=False)
+    except Exception:
+        finish_skill(db, export_skill_id, 'failed')
+        raise
+    finish_skill(db, export_skill_id, 'completed', {'output_dir': str(folder)})
     state['output_dir'] = str(folder)
     run['stage'] = 'done'
     return f'报告已生成：{folder}。没有自动发信。'
@@ -122,29 +129,6 @@ def _step(db, conversation, payload, output='outputs'):
     if not isinstance(payload, dict):
         raise ValueError('输入必须为 JSON 对象')
     action = payload.get('action', 'status')
-    if action == 'message':
-        message = payload.get('value')
-        if not isinstance(message, str) or not message.strip():
-            raise ValueError('聊天消息不能为空')
-        message = message.strip()
-        if message in ('开始开发客户', '新建开发客户'):
-            action = 'start'
-        elif message in ('继续开发客户', '查看进度', '进度', '当前进度'):
-            action = 'status'
-        else:
-            existing = get(db, conversation)
-            if existing and existing['stage'] in ('icp_approval', 'evidence_review',
-                                                  'qualification_review'):
-                expected = {'icp_approval': ('确认', '修改'),
-                            'evidence_review': ('确认核验', '跳过'),
-                            'qualification_review': ('通过', '拒绝')}[existing['stage']]
-                if message not in expected:
-                    from services.jev_structured import review_structured
-                    advice = review_structured(db, 'chat-intent', {'message': message})
-                    return answer(existing, {'intent_advice': advice,
-                        'notice': '请明确选择当前审核选项；模型意图建议不会替你审批。'})
-            action = 'reply'
-        payload = {'action': action, 'value': message}
     if action == 'start':
         run = start(db, conversation)
         return answer(run, {'notice': '从第一步开始；每次只需回答一个问题，可以随时暂停或查看进度。'})
@@ -158,8 +142,10 @@ def _step(db, conversation, payload, output='outputs'):
         message = payload.get('message')
         if not isinstance(message, str) or not message.strip():
             raise ValueError('待分类消息不能为空')
-        return answer(run, {'intent_advice': review_structured(
-            db, 'chat-intent', {'message': message})})
+        extras = {'intent_advice': review_structured(db, 'chat-intent', {'message': message})}
+        if payload.get('clarify_approval'):
+            extras['notice'] = '请明确选择当前审核选项；模型意图建议不会替你审批。'
+        return answer(run, extras)
     if action != 'reply':
         raise ValueError('action 必须是 start/status/reply/message/classify-intent')
     stage, state = run['stage'], run['state']
@@ -292,18 +278,19 @@ def _step(db, conversation, payload, output='outputs'):
 
 
 def step(db, conversation, payload, output='outputs'):
+    from services.chat_router import route_chat_input
+    previous = get(db, conversation) if isinstance(conversation, str) and conversation.strip() else None
+    normalized, chat_route = route_chat_input(payload, previous['stage'] if previous else None)
     task_id = begin_task(db, 'chat.step')
     from services.model_router import record_route, finish_route
     route_id, _ = record_route(db, 'chat.step')
-    previous = get(db, conversation) if isinstance(conversation, str) and conversation.strip() else None
-    stage = 'supplier' if isinstance(payload, dict) and payload.get('action') == 'start' else (
-        previous['stage'] if previous else 'supplier')
     skill_run_id = None
-    if isinstance(payload, dict) and payload.get('action', 'status') != 'status' and stage in STAGE_SKILLS:
-        skill_run_id = begin_skill(db, task_id, STAGE_SKILLS[stage],
-                                   {'stage': stage, 'payload': payload, 'run_id': previous['id'] if previous else None})
+    if chat_route['skill_name']:
+        skill_run_id = begin_skill(db, task_id, chat_route['skill_name'],
+            {'stage': chat_route['stage'], 'intent': chat_route['intent'],
+             'run_id': previous['id'] if previous else None})
     try:
-        result = _step(db, conversation, payload, output)
+        result = _step(db, conversation, normalized, output)
     except Exception as exc:
         db.rollback()
         finish_route(db, route_id, 'failed')
@@ -316,6 +303,7 @@ def step(db, conversation, payload, output='outputs'):
     finish_route(db, route_id, 'completed')
     finish_task(db, task_id, 'completed')
     result['task_id'] = task_id
+    result['chat_route'] = chat_route
     return result
 
 
