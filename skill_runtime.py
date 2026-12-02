@@ -7,6 +7,7 @@ from skills.versions import skill_version
 
 
 CLI_SKILLS = {
+    'jev-review-icp': '01-market-icp',
     'icp-create': '01-market-icp', 'icp-approve': '01-market-icp',
     'discover': '02-prospect-discovery', 'candidate-add': '02-prospect-discovery',
     'candidate-list': '02-prospect-discovery', 'candidate-promote': '02-prospect-discovery',
@@ -41,6 +42,7 @@ CLI_SKILLS = {
     'send': '04-outreach-followup',
     'reply-import': '04-outreach-followup',
     'jev-review-reply': '04-outreach-followup',
+    'jev-review-feedback': '05-acquisition-intelligence',
     'feedback': '05-acquisition-intelligence', 'enrich-authorize': '05-acquisition-intelligence',
     'stats': '05-acquisition-intelligence',
     'report-acquisition': '05-acquisition-intelligence',

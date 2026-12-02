@@ -7,7 +7,9 @@ POLICY_VERSION = 'token-routing-v1'
 JEV_OPERATIONS = frozenset({'prospect_relevance', 'company_type', 'product_match',
                             'evidence_support', 'reply_classification',
                             'followup_action', 'jev-review-company', 'jev-review-batch',
-                            'jev-review-reply'})
+                            'jev-review-reply', 'jev-review-icp', 'jev-review-feedback',
+                            'market_icp_classification', 'feedback_classification',
+                            'intent_routing'})
 HIGH_RISK = frozenset({'send', 'qualify', 'draft-approve', 'icp-approve',
                         'send-resume', 'bounce-record', 'followup-complete'})
 

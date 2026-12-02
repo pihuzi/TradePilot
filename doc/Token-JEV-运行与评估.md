@@ -1,6 +1,6 @@
 # Token 与 Studio JEV 运行说明
 
-TradePilot 保留五个业务 Skill 和聊天入口。JEV 只对已核验的企业证据、已导入的邮件回复提供结构化影子建议；现有规则、人工资格审核、退订和邮件发送审批继续生效。
+TradePilot 保留五个业务 Skill 和聊天入口。JEV 只对 ICP 摘要、已核验的企业证据、已导入的邮件回复及已记录的反馈提供结构化影子建议；可选聊天意图分类不改变工作流阶段。现有规则、人工资格审核、退订和邮件发送审批继续生效。
 
 ## 连接 Ekko Studio
 
@@ -13,8 +13,11 @@ TradePilot 保留五个业务 Skill 和聊天入口。JEV 只对已核验的企�
 - `jev-review-company`：输入已建立的 `company_id` 和可选 `model`。一次请求判断相关性、企业类型、产品匹配、证据支持、采购信号。仅发送企业字段、ICP 摘要和有来源的已核验证据，个人邮箱脱敏。
 - `jev-review-batch`：输入 1～20 个 `company_ids`、必填固定 `model`，可选 `batch_size`。逐家独立调用并关联企业 ID；重复执行时复用未变化的成功项，仅失败项重新请求。
 - `jev-review-reply`：输入已导入的 `reply_id` 和可选 `model`。一次请求判断回复意图、人工关注需求、跟进处理类别；保留原回复分类。
+- `jev-review-icp`：输入已保存的 `icp_id`，通过白名单字段判断行业焦点与应用描述清晰度，不自动修改或批准 ICP。
+- `jev-review-feedback`：输入已记录的 `event_id`，仅传事件与脱敏备注作反馈归类，不修改原事件和业务统计。
+- `chat_flow.step(..., {"action":"classify-intent", "message":"..."})`：仅返回结构化意图建议，不触发流程或审批。
 
-两个操作都通过 `skill-invoke` 的 JSON 信封调用。成功时返回 `pending_human_review`，同一输入、Provider、模板版本、规则版本及固定模型版本命中有效缓存时返回 `cached=true`。服务失败时返回人工复核状态；超预算时明确报错并提示人工处理。不自动推进任何高风险业务状态。问题模板位于 `intelligence/jev_questions/`。
+企业、回复、ICP 与反馈操作都通过 `skill-invoke` 的 JSON 信封调用。成功时返回 `pending_human_review`，同一输入、Provider、模板版本、规则版本及固定模型版本命中有效缓存时返回 `cached=true`。服务失败时返回人工复核状态；超预算时明确报错并提示人工处理。不自动推进任何高风险业务状态。问题模板位于 `intelligence/jev_questions/`。
 
 ## 用量与人工评估
 

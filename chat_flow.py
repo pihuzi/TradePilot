@@ -130,6 +130,13 @@ def _step(db, conversation, payload, output='outputs'):
         raise ValueError('尚未开始；请先发送「开始开发客户」')
     if action == 'status':
         return answer(run)
+    if action == 'classify-intent':
+        from services.jev_structured import review_structured
+        message = payload.get('message')
+        if not isinstance(message, str) or not message.strip():
+            raise ValueError('待分类消息不能为空')
+        return answer(run, {'intent_advice': review_structured(
+            db, 'chat-intent', {'message': message})})
     if action != 'reply':
         raise ValueError('action 必须是 start/status/reply')
     stage, state = run['stage'], run['state']

@@ -78,7 +78,7 @@ class EvidenceDedupe(unittest.TestCase):
                     VALUES(?,1,'Product','Industrial belts',?,'official_website',
                     '2026-01-02','observed','high','verified')''', (identifier, source))
         with tp.connect(self.path) as db:
-            self.assertEqual(db.execute('PRAGMA user_version').fetchone()[0], 37)
+            self.assertEqual(db.execute('PRAGMA user_version').fetchone()[0], 38)
             self.assertEqual(db.execute('SELECT COUNT(*) FROM evidence_records').fetchone()[0], 2)
             self.assertEqual(db.execute('SELECT COUNT(DISTINCT content_hash) FROM evidence_records').fetchone()[0], 1)
             assessment = tp.assess(db, 1)

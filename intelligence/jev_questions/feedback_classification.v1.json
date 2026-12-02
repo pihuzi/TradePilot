@@ -1,0 +1,13 @@
+{
+  "template_id": "feedback_classification",
+  "template_version": "1",
+  "skill_name": "05-acquisition-intelligence",
+  "operation": "feedback_classification",
+  "input_fields": ["event", "note"],
+  "routing_policy": "human_review_until_calibrated",
+  "questions": {
+    "feedback_type": {"type": "choice", "instructions": "Classify the provided feedback only; do not infer any unreported sale or purchase intent.", "criteria": {"product_fit": "Product or application mismatch", "price": "Explicit price concern", "timing": "Explicit timing or schedule issue", "contact": "Wrong person or communication channel", "other": "No specific reason supported"}},
+    "reason_strength": {"type": "score", "instructions": "Rate how explicitly the text supports the classified reason.", "criteria": ["No stated reason", "Indirect hint", "Clear reason", "Detailed direct reason"]},
+    "needs_human_review": {"type": "noul", "instructions": "Does this feedback require human review before changing the ICP or outreach strategy?"}
+  }
+}

@@ -19,6 +19,8 @@ description: Use when 企业、证据、触达和转化事件. 统计有明确�
 ## 停止条件
 样本不足时仅提出待审建议，不将候选数当有效客户数。
 
+可选 `jev-review-feedback` 输入已经记录的 `event_id`，使用 Studio JEV 对失败原因/反馈类型做影子分类；保留原始事件和漏斗统计，结果只进入人工复核，绝不自动修改 ICP 或销售状态。缺少 Studio 授权时继续规则/人工流程。
+
 ## 分析输入与输出
 `data.operation=report-acquisition` 可附 `data.icp_id`。输出含 `funnel`、`conversion_rates`、`source_quality`、`provider_effectiveness`、`icp_version_effectiveness`、`cost`、`icp_suggestions`。来源质量只包含有 `candidate_sources` 的候选；费用按 `cost.by_category` 给出，未知价格调用单独计数。单位合格客户成本仅为全局已知美元部分。建议含实际计数、比率、比较版本与建议动作，均标记 `pending_review`。人工核对后通过 `01-market-icp` 的 `icp-create` 建立新草案，再用 `icp-approve` 批准；旧版本保留。
 

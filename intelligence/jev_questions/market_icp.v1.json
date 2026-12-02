@@ -1,0 +1,13 @@
+{
+  "template_id": "market_icp",
+  "template_version": "1",
+  "skill_name": "01-market-icp",
+  "operation": "market_icp_classification",
+  "input_fields": ["product", "application", "countries", "industries", "roles"],
+  "routing_policy": "human_review_until_calibrated",
+  "questions": {
+    "industry_focus": {"type": "choice", "instructions": "Choose the best supported target sector from the provided ICP only; do not infer market demand.", "criteria": {"packaging_printing": "Packaging, printing, corrugated boxes or labels", "industrial_manufacturing": "Industrial manufacturing outside packaging", "other": "Neither category is supported"}},
+    "application_clarity": {"type": "score", "instructions": "Rate whether the product application is specific enough to research companies. Missing is not evidence of demand.", "criteria": ["Unknown", "General description", "Specific use case", "Specific equipment application"]},
+    "needs_clarification": {"type": "noul", "instructions": "Are essential ICP details ambiguous despite the required fields being present?"}
+  }
+}

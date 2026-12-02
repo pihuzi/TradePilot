@@ -34,7 +34,8 @@ def _cache_observations(db, *, task_id=None, company_id=None, skill_name=None):
     rows = db.execute('''SELECT input_json,output_json FROM skill_runs
         WHERE status='completed' AND (? IS NULL OR task_id=?)
           AND (? IS NULL OR skill_name=?)
-          AND skill_name IN ('02-prospect-discovery','04-outreach-followup')''',
+          AND skill_name IN ('01-market-icp','02-prospect-discovery',
+              '04-outreach-followup','05-acquisition-intelligence')''',
         (task_id, task_id, skill_name, skill_name)).fetchall()
     observed = []
     for row in rows:
@@ -43,7 +44,8 @@ def _cache_observations(db, *, task_id=None, company_id=None, skill_name=None):
             data = json.loads(row['output_json'])['data']
         except (TypeError, ValueError, KeyError):
             continue
-        if operation in ('jev-review-company', 'jev-review-reply'):
+        if operation in ('jev-review-company', 'jev-review-reply',
+                         'jev-review-icp', 'jev-review-feedback'):
             items = [data]
         elif operation == 'jev-review-batch':
             items = data.get('results', [])

@@ -16,6 +16,21 @@ class SkillInvocationError(ValueError):
 
 def _execute(db, operation: str, data: dict):
     """Map the shared operation names to existing Core services."""
+    if operation == 'jev-review-icp':
+        from services.jev_structured import review_structured
+        import json
+        icp = core.row(db, 'SELECT data FROM icp_profiles WHERE id=?', (data['icp_id'],))
+        profile = json.loads(icp['data'])
+        return review_structured(db, 'market-icp', profile, model=data.get('model'))
+    if operation == 'jev-review-feedback':
+        from services.jev_structured import review_structured
+        record = core.row(db, 'SELECT company_id,event,note FROM conversion_events WHERE id=?',
+                          (data['event_id'],))
+        if record is None:
+            raise ValueError('反馈记录不存在')
+        return review_structured(db, 'feedback',
+            {'event': record['event'], 'note': record['note'] or ''},
+            company_id=record['company_id'], model=data.get('model'))
     if operation == 'icp-create':
         return core.icp_create(db, data['profile'])
     if operation == 'icp-approve':
