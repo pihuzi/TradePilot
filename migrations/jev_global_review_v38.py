@@ -7,6 +7,9 @@ VERSION = 38
 def migrate(db):
     db.execute('BEGIN IMMEDIATE')
     try:
+        db.execute('DROP INDEX IF EXISTS jev_evaluations_provider_cache')
+        db.execute('DROP INDEX IF EXISTS jev_evaluations_reply')
+        db.execute('DROP INDEX IF EXISTS jev_evaluations_cache')
         db.execute('ALTER TABLE jev_evaluations RENAME TO jev_evaluations_previous')
         db.execute('''CREATE TABLE jev_evaluations(
             id TEXT PRIMARY KEY,

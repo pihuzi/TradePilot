@@ -122,6 +122,29 @@ def _step(db, conversation, payload, output='outputs'):
     if not isinstance(payload, dict):
         raise ValueError('输入必须为 JSON 对象')
     action = payload.get('action', 'status')
+    if action == 'message':
+        message = payload.get('value')
+        if not isinstance(message, str) or not message.strip():
+            raise ValueError('聊天消息不能为空')
+        message = message.strip()
+        if message in ('开始开发客户', '新建开发客户'):
+            action = 'start'
+        elif message in ('继续开发客户', '查看进度', '进度', '当前进度'):
+            action = 'status'
+        else:
+            existing = get(db, conversation)
+            if existing and existing['stage'] in ('icp_approval', 'evidence_review',
+                                                  'qualification_review'):
+                expected = {'icp_approval': ('确认', '修改'),
+                            'evidence_review': ('确认核验', '跳过'),
+                            'qualification_review': ('通过', '拒绝')}[existing['stage']]
+                if message not in expected:
+                    from services.jev_structured import review_structured
+                    advice = review_structured(db, 'chat-intent', {'message': message})
+                    return answer(existing, {'intent_advice': advice,
+                        'notice': '请明确选择当前审核选项；模型意图建议不会替你审批。'})
+            action = 'reply'
+        payload = {'action': action, 'value': message}
     if action == 'start':
         run = start(db, conversation)
         return answer(run, {'notice': '从第一步开始；每次只需回答一个问题，可以随时暂停或查看进度。'})
@@ -138,7 +161,7 @@ def _step(db, conversation, payload, output='outputs'):
         return answer(run, {'intent_advice': review_structured(
             db, 'chat-intent', {'message': message})})
     if action != 'reply':
-        raise ValueError('action 必须是 start/status/reply')
+        raise ValueError('action 必须是 start/status/reply/message/classify-intent')
     stage, state = run['stage'], run['state']
     value = payload.get('value')
     if isinstance(value, dict) and stage not in ('candidate_choice', 'candidate_import', 'evidence_choice', 'draft_input'):
@@ -270,6 +293,8 @@ def _step(db, conversation, payload, output='outputs'):
 
 def step(db, conversation, payload, output='outputs'):
     task_id = begin_task(db, 'chat.step')
+    from services.model_router import record_route, finish_route
+    route_id, _ = record_route(db, 'chat.step')
     previous = get(db, conversation) if isinstance(conversation, str) and conversation.strip() else None
     stage = 'supplier' if isinstance(payload, dict) and payload.get('action') == 'start' else (
         previous['stage'] if previous else 'supplier')
@@ -281,12 +306,14 @@ def step(db, conversation, payload, output='outputs'):
         result = _step(db, conversation, payload, output)
     except Exception as exc:
         db.rollback()
+        finish_route(db, route_id, 'failed')
         if skill_run_id is not None:
             finish_skill(db, skill_run_id, 'failed')
         finish_task(db, task_id, 'failed', exc)
         raise
     if skill_run_id is not None:
         finish_skill(db, skill_run_id, 'completed', result)
+    finish_route(db, route_id, 'completed')
     finish_task(db, task_id, 'completed')
     result['task_id'] = task_id
     return result

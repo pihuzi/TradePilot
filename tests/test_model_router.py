@@ -9,6 +9,8 @@ class ModelRouterTests(unittest.TestCase):
         decision = route_operation('send', answer={'confidence': 1.0})
         self.assertEqual(decision['engine'], 'rules')
         self.assertEqual(decision['action'], 'existing_approval_gate')
+        self.assertEqual(route_operation('chat.step')['engine'], 'rules')
+        self.assertEqual(route_operation('email_composition')['engine'], 'studio_agent')
 
     def test_uncalibrated_and_low_confidence_go_to_review(self):
         from services.model_router import route_operation

@@ -209,13 +209,21 @@ def invoke_skill(db, request: dict) -> dict:
               'skill_name': request['skill_name'], 'status': 'completed',
               'created_at': now().replace('+00:00', 'Z'), 'data': {},
               'references': [], 'error': None}
+    route_id = None
     try:
+        from services.model_router import record_route, finish_route, JEV_OPERATIONS
+        if operation not in JEV_OPERATIONS:
+            route_id, _ = record_route(db, operation, company_id=data.get('company_id'))
         result = _execute(db, operation, data)
+        if route_id is not None:
+            finish_route(db, route_id, 'completed')
         output['data'] = result if isinstance(result, dict) else {'items': result}
         output['references'] = _references(result)
         finish_skill(db, skill_run_id, 'completed', output)
         finish_task(db, task_id, 'completed')
     except (ValueError, KeyError, OSError, sqlite3.Error) as exc:
+        if route_id is not None:
+            finish_route(db, route_id, 'failed')
         output['status'] = 'failed'
         output['error'] = {'code': getattr(exc, 'code', 'BUSINESS_RULE_ERROR'),
                            'message': str(exc)}

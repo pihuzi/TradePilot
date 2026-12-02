@@ -118,6 +118,28 @@ class ChatFlow(unittest.TestCase):
         self.assertEqual(self.call('start')['stage'], 'supplier')
         self.assertEqual(self.db.execute('SELECT COUNT(*) FROM chat_runs').fetchone()[0], 2)
 
+    def test_message_entry_routes_explicit_commands_and_stage_answers(self):
+        result = self.call('message', '开始开发客户')
+        self.assertEqual(result['stage'], 'supplier')
+        result = self.call('message', 'Factory')
+        self.assertEqual(result['stage'], 'product')
+        self.assertEqual(self.call('message', '查看进度')['stage'], 'product')
+        self.assertEqual(self.call('message', '继续开发客户')['stage'], 'product')
+        self.assertEqual(self.db.execute('SELECT COUNT(*) FROM chat_runs').fetchone()[0], 1)
+        self.assertEqual(self.db.execute("SELECT COUNT(*) FROM model_route_decisions WHERE operation='chat.step' AND engine='rules' AND status='completed'").fetchone()[0], 4)
+
+    def test_unclear_message_keeps_approval_stage(self):
+        from providers.jev_provider import JevError
+        self.call('start')
+        for value in ('Factory', 'Industrial belt', 'Conveying', 'Germany', 'Machinery', 'Buyer'):
+            self.call(value=value)
+        with patch('services.jev_structured.JevProvider.from_environment',
+                   side_effect=JevError('studio_unavailable')):
+            result = self.call('message', '请帮我判断是否应该确认')
+        self.assertEqual(result['stage'], 'icp_approval')
+        self.assertIsNotNone(result.get('intent_advice'))
+        self.assertEqual(self.call('status')['stage'], 'icp_approval')
+
 
 if __name__ == '__main__':
     unittest.main()

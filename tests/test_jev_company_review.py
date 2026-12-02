@@ -50,6 +50,10 @@ class JevCompanyReviewTests(SkillScenario):
         self.assertEqual(FakeJev.calls, 1)
         self.assertEqual(self.db.execute('SELECT COUNT(*) FROM jev_evaluations').fetchone()[0], 1)
         self.assertEqual(self.db.execute('SELECT COUNT(*) FROM llm_usage').fetchone()[0], 1)
+        routes = list(self.db.execute("SELECT engine,action,status FROM model_route_decisions WHERE engine='jev' ORDER BY rowid"))
+        self.assertEqual([tuple(row) for row in routes],
+                         [('jev', 'human_review', 'completed'),
+                          ('jev', 'human_review', 'cache_hit')])
         self.assertEqual(self.db.execute('SELECT status FROM companies WHERE id=?',
                                          (company_id,)).fetchone()[0], before)
 
@@ -98,6 +102,26 @@ class JevCompanyReviewTests(SkillScenario):
         self.assertFalse(first['cached'])
         self.assertFalse(second['cached'])
         self.assertEqual(self.db.execute('SELECT COUNT(*) FROM jev_evaluations').fetchone()[0], 2)
+
+    def test_failed_review_does_not_advance_incremental_evidence_cursor(self):
+        from services.jev_company_review import review_company
+        from services.context_manager import company_context
+        from providers.jev_provider import JevError
+        class FailingJev(FakeJev):
+            def evaluate(self, state, questions, *, model=None):
+                raise JevError('network_error')
+        cid = self.company()
+        evidence_id = self.invoke('03-prospect-research', 'evidence-add', company_id=cid,
+            evidence={'claim': 'Makes belts', 'excerpt': 'We manufacture belts',
+                      'source_url': 'https://example.org/products'})['data']['evidence_id']
+        self.invoke('03-prospect-research', 'evidence-verify', id=evidence_id, reviewer='Human')
+        failed = review_company(self.db, cid, provider=FailingJev(), model='jev-2026-11')
+        self.assertEqual(failed['status'], 'manual_review_required')
+        self.assertEqual(self.db.execute('SELECT status FROM model_route_decisions ORDER BY rowid DESC LIMIT 1').fetchone()[0],
+                         'failed')
+        self.assertEqual(self.db.execute('SELECT COUNT(*) FROM context_snapshots').fetchone()[0], 0)
+        context = company_context(self.db, cid, 'prospect_relevance', persist=False)
+        self.assertEqual(context['new_evidence_refs'], [evidence_id])
 
 
 if __name__ == '__main__':

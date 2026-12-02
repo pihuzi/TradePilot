@@ -1,5 +1,7 @@
 """Studio JEV structured advice across market, feedback and chat stages."""
 import json
+import sqlite3
+import tempfile
 import unittest
 from unittest.mock import patch
 
@@ -85,6 +87,39 @@ class StructuredReviewTests(SkillScenario):
         self.assertIsNone(result['answers'])
         self.assertEqual(self.db.execute('SELECT COUNT(*) FROM jev_evaluations').fetchone()[0], 0)
 
+    def test_alias_cache_requires_fresh_model_resolution(self):
+        class ResolvingProvider(FakeStructured):
+            current_version = 'jev-2026-11'
+            def resolve_model(self, requested_model):
+                return self.current_version
+            def evaluate(self, state, questions, *, model=None):
+                result = super().evaluate(state, questions, model=model)
+                result['model_version'] = self.current_version
+                return result
+
+        provider = ResolvingProvider()
+        source = {'message': '继续开发客户'}
+        first = review_structured(self.db, 'chat-intent', source,
+                                  provider=provider, model='jev-latest')
+        second = review_structured(self.db, 'chat-intent', source,
+                                   provider=provider, model='jev-latest')
+        self.assertFalse(first['cached'])
+        self.assertTrue(second['cached'])
+        self.assertEqual(len(provider.calls), 1)
+        provider.current_version = 'jev-2026-12'
+        third = review_structured(self.db, 'chat-intent', source,
+                                  provider=provider, model='jev-latest')
+        self.assertFalse(third['cached'])
+        self.assertEqual(len(provider.calls), 2)
+
+    def test_unresolved_default_model_is_rechecked(self):
+        provider = FakeStructured()
+        for _ in range(2):
+            result = review_structured(self.db, 'chat-intent',
+                {'message': '继续开发客户'}, provider=provider)
+            self.assertFalse(result['cached'])
+        self.assertEqual(len(provider.calls), 2)
+
     def test_five_stage_entry_points_share_one_studio_provider(self):
         cid = self.company()
         icp_id = self.db.execute('SELECT icp_id FROM companies WHERE id=?', (cid,)).fetchone()[0]
@@ -121,6 +156,67 @@ class StructuredReviewTests(SkillScenario):
         self.assertEqual(self.db.execute('SELECT company_id FROM jev_evaluations WHERE id=?',
                                          ('legacy',)).fetchone()[0], cid)
         self.assertEqual(self.db.execute('PRAGMA foreign_key_check').fetchall(), [])
+
+    def test_v37_upgrade_preserves_company_and_reply_evaluations(self):
+        from migrations import jev_evaluations_v35, jev_reply_link_v36, jev_provider_cache_v37
+        from migrations.jev_global_review_v38 import migrate
+        cid = self.company()
+        with self.db:
+            contact_id = self.db.execute('''INSERT INTO contacts(
+                company_id,job_title,source_url,verification) VALUES(?,?,?,?)''',
+                (cid, 'Buyer', 'https://example.org/team', 'unverified')).lastrowid
+            reply_id = self.db.execute('''INSERT INTO inbound_replies(
+                company_id,contact_id,message_id,source_provider,from_email,
+                subject,body,category,received_at,imported_at)
+                VALUES(?,?,?,?,?,?,?,?,?,?)''',
+                (cid, contact_id, 'migration-reply', 'local', 'buyer@example.org',
+                 'Hello', 'Interested', 'positive', tp.now(), tp.now())).lastrowid
+            self.db.execute('DROP TABLE jev_evaluations')
+            self.db.execute('PRAGMA user_version=34')
+        for migration in (jev_evaluations_v35, jev_reply_link_v36, jev_provider_cache_v37):
+            migration.migrate(self.db)
+        with self.db:
+            for identifier, linked_reply in (('company', None), ('reply', reply_id)):
+                self.db.execute('''INSERT INTO jev_evaluations(
+                    id,company_id,reply_id,operation,template_id,template_version,
+                    requested_model,model_version,state_hash,rule_version,answers_json,
+                    status,expires_at,created_at,provider)
+                    VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)''',
+                    (identifier, cid, linked_reply, 'reply_classification' if linked_reply else
+                     'prospect_relevance', 'test', '1', 'jev-2026-11', 'jev-2026-11',
+                     identifier, 'rule-1', '{}', 'completed', tp.now(), tp.now(), 'studio_jev'))
+        migrate(self.db)
+        self.assertEqual(self.db.execute('PRAGMA user_version').fetchone()[0], 38)
+        self.assertEqual([(row['id'], row['company_id'], row['reply_id']) for row in
+            self.db.execute('SELECT id,company_id,reply_id FROM jev_evaluations ORDER BY id')],
+            [('company', cid, None), ('reply', cid, reply_id)])
+        self.assertEqual(self.db.execute('PRAGMA foreign_key_check').fetchall(), [])
+        self.assertEqual({row[1] for row in self.db.execute('PRAGMA index_list(jev_evaluations)')}
+                         & {'jev_evaluations_provider_cache', 'jev_evaluations_reply'},
+                         {'jev_evaluations_provider_cache', 'jev_evaluations_reply'})
+
+    def test_fresh_v37_database_upgrades_with_existing_indexes(self):
+        from database import MIGRATIONS, SCHEMA
+        from migrations.jev_global_review_v38 import migrate
+        with tempfile.TemporaryDirectory() as folder:
+            db = sqlite3.connect(f'{folder}/v37.db')
+            try:
+                db.row_factory = sqlite3.Row
+                db.execute('PRAGMA foreign_keys=ON')
+                db.executescript(SCHEMA)
+                for version, _, module in MIGRATIONS:
+                    if version > 37:
+                        break
+                    module.migrate(db)
+                self.assertEqual(db.execute('PRAGMA user_version').fetchone()[0], 37)
+                indexes = {row[1] for row in db.execute('PRAGMA index_list(jev_evaluations)')}
+                self.assertIn('jev_evaluations_provider_cache', indexes)
+                self.assertIn('jev_evaluations_reply', indexes)
+                migrate(db)
+                self.assertEqual(db.execute('PRAGMA user_version').fetchone()[0], 38)
+                self.assertEqual(db.execute('PRAGMA foreign_key_check').fetchall(), [])
+            finally:
+                db.close()
 
 
 if __name__ == '__main__':

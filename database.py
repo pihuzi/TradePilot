@@ -15,7 +15,7 @@ from migrations import (company_master_v1, company_icp_v2, prospect_candidates_v
                         followup_due_v30, followup_approval_v31,
                         opportunities_v32, model_usage_v33, context_snapshots_v34,
                         jev_evaluations_v35, jev_reply_link_v36,
-                        jev_provider_cache_v37, jev_global_review_v38)
+                        jev_provider_cache_v37, jev_global_review_v38, model_routes_v39)
 
 
 MIGRATIONS = (
@@ -57,6 +57,7 @@ MIGRATIONS = (
     (36, 'jev-reply-link-v36', jev_reply_link_v36),
     (37, 'jev-provider-cache-v37', jev_provider_cache_v37),
     (38, 'jev-global-review-v38', jev_global_review_v38),
+    (39, 'model-routes-v39', model_routes_v39),
 )
 LATEST_VERSION = MIGRATIONS[-1][0]
 

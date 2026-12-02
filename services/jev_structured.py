@@ -10,6 +10,8 @@ from uuid import uuid4
 from providers.jev_provider import JevProvider, JevError
 from services.model_gateway import ModelGateway, ModelCallError
 from services.model_router import POLICY_VERSION
+from services.jev_cache import cache_model_version
+from services.model_router import record_route, routed_evaluate
 from task_runtime import current_task_id, now
 
 TEMPLATES = Path(__file__).resolve().parents[1] / 'intelligence' / 'jev_questions'
@@ -51,23 +53,27 @@ def review_structured(db, operation, source, *, company_id=None, provider=None, 
     digest = sha256(serialized.encode('utf-8')).hexdigest()
     requested_model = model or os.environ.get('TRADEPILOT_JEV_MODEL')
     provider_name = provider.name if provider is not None else JevProvider.name
-    if requested_model:
+    resolved_model = cache_model_version(provider, requested_model)
+    if resolved_model:
         previous = db.execute('''SELECT id,answers_json FROM jev_evaluations
             WHERE provider=? AND company_id IS ? AND operation=? AND template_id=?
               AND template_version=? AND requested_model=? AND model_version=?
               AND state_hash=? AND rule_version=? AND status='completed' AND expires_at>?
             ORDER BY created_at DESC,rowid DESC LIMIT 1''',
             (provider_name, company_id, template['operation'], template['template_id'],
-             template['template_version'], requested_model, requested_model, digest,
+             template['template_version'], requested_model or resolved_model,
+             resolved_model, digest,
              POLICY_VERSION, now())).fetchone()
         if previous:
+            record_route(db, template['operation'], company_id=company_id, status='cache_hit')
             return {'status': 'pending_human_review', 'evaluation_id': previous['id'],
                     'company_id': company_id, 'cached': True,
                     'answers': json.loads(previous['answers_json']), 'route': 'human_review'}
     try:
-        result = ModelGateway(db, provider or JevProvider.from_environment()).evaluate(
+        result = routed_evaluate(db, provider,
             state, template['questions'], operation=template['operation'],
-            skill_name=template['skill_name'], company_id=company_id, model=requested_model)
+            skill_name=template['skill_name'], company_id=company_id, model=requested_model,
+            provider_factory=JevProvider.from_environment)
     except (JevError, ModelCallError):
         return {'status': 'manual_review_required', 'company_id': company_id,
                 'cached': False, 'answers': None, 'route': 'human_review'}

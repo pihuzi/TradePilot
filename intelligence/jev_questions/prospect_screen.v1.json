@@ -1,15 +1,15 @@
 {
   "template_id": "prospect_screen",
-  "template_version": "2",
+  "template_version": "3",
   "skill_name": "02-prospect-discovery",
   "operation": "prospect_relevance",
-  "input_fields": ["company_name", "country", "industry", "website", "target_product", "target_application", "target_industries", "target_countries", "evidence"],
+  "input_fields": ["company_name", "country", "industry", "website", "target_product", "target_application", "target_industries", "target_countries", "historical_evidence", "evidence"],
   "evaluation_set_version": "unvalidated-1",
   "routing_policy": "human_review_until_calibrated",
   "questions": {
     "relevant": {
       "type": "noul",
-      "instructions": "Based only on the supplied evidence, is this company relevant to the target product and application? Missing evidence is uncertainty, not a positive signal."
+      "instructions": "Use the sourced historical evidence summary and new evidence excerpts. Missing evidence is uncertainty, not a positive signal."
     },
     "company_type": {
       "type": "choice",
@@ -28,7 +28,7 @@
     },
     "evidence_support": {
       "type": "noul",
-      "instructions": "Do the supplied verified evidence excerpts directly support relevance to the target product and application? Treat absent or indirect evidence as uncertainty."
+      "instructions": "Do the supplied verified historical claims and new excerpts support relevance to the target product and application? Treat absent or indirect evidence as uncertainty."
     },
     "purchase_signal": {
       "type": "choice",

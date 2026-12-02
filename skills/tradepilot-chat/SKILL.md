@@ -7,7 +7,7 @@ description: Use when 用户说开始开发客户或继续开发客户. 在 Stud
 
 用户只需在 Studio 对话说「开始开发客户」，之后按问题用自然语言回答。不要要求用户打开终端、填 JSON、提供本机路径或自行操作数据库。聊天窗口显示当前进度，每轮只问一项。说「继续开发客户」恢复本会话；说「进度」读取状态。用户上传产品文档时先用 read_file 读取附件，区分原文、推断和未知；不能读取时请用户粘贴文字。**不要自动发送邮件或调用付费 API。**
 
-对于无法由明确规则识别的用户意图，可选 `chat_flow.step(..., {"action":"classify-intent", "message": 用户原文})` 获取 Studio JEV 影子建议；不能根据模型建议自动开始/批准/触达。缺少 Studio 令牌时仍按当前阶段提问或转人工。已确认 ICP 可用 `jev-review-icp` 获取行业与字段清晰度建议，已记录反馈可用 `jev-review-feedback` 归类；企业、回复仍分别使用 `jev-review-company` 和 `jev-review-reply`。所有 JEV 调用均为影子判断，业务事实与高风险操作继续使用原始证据和人工审批。
+普通文字消息使用 `chat_flow.step(..., {"action":"message", "value": 用户原文})`。明确的开始、继续和进度命令由规则路由；当前阶段的普通回答进入现有状态机。审核阶段含糊的消息只获取 Studio JEV 意图影子建议并要求用户明确选择，不会替用户确认。也可用 `classify-intent` 单独查看建议。缺少 Studio 令牌时仍按当前阶段提问或转人工。已确认 ICP 可用 `jev-review-icp` 获取行业与字段清晰度建议，已记录反馈可用 `jev-review-feedback` 归类；企业、回复仍分别使用 `jev-review-company` 和 `jev-review-reply`。所有 JEV 调用均为影子判断，业务事实与高风险操作继续使用原始证据和人工审批。
 
 ## Agent 执行接口（用户不可见）
 
