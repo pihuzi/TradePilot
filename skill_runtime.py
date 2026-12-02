@@ -12,6 +12,7 @@ CLI_SKILLS = {
     'candidate-list': '02-prospect-discovery', 'candidate-promote': '02-prospect-discovery',
     'search': '02-prospect-discovery',
     'discover-sources': '02-prospect-discovery',
+    'jev-review-company': '02-prospect-discovery',
     'fetch': '03-prospect-research', 'evidence-add': '03-prospect-research',
     'evidence-list': '03-prospect-research', 'evidence-verify': '03-prospect-research',
     'assess': '03-prospect-research', 'qualify': '03-prospect-research',

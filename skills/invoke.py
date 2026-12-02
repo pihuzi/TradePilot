@@ -29,6 +29,9 @@ def _execute(db, operation: str, data: dict):
             raise ValueError('sources must be a nonempty array')
         providers = [create_provider(source) for source in sources]
         return discover_from_providers(db, data['icp_id'], providers, data.get('limit', 20))
+    if operation == 'jev-review-company':
+        from services.jev_company_review import review_company
+        return review_company(db, data['company_id'], model=data.get('model'))
     if operation == 'candidate-add':
         return core.candidate_add(db, data['icp_id'], data['candidate'])
     if operation == 'candidate-list':

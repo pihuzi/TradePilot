@@ -5,6 +5,10 @@ description: Use when 已批准 ICP 与公开候选来源. 记录有来源的候
 ---
 # 02-prospect-discovery
 
+## JEV 影子判断
+
+可选调用 `jev-review-company`，传入已建立的 `company_id` 和可固定的 `model`。该操作从已核验企业资料构造有预算的上下文，将相关性、企业类型和产品匹配三个问题合并为一次 Studio JEV 请求，返回 `pending_human_review` 建议与证据 ID。未配置 Studio、超时或失败时返回 `manual_review_required`。调用不更改企业资格、抑制、审批或发送状态；同一输入、固定模型版本及规则版本在有效期内复用已审计结果。仍需按本 Skill 的身份核验和后续研究流程处理。
+
 ## 调用条件
 已批准 ICP 与公开候选来源。
 
