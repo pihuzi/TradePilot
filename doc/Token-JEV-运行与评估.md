@@ -36,4 +36,4 @@ python3 tradepilot.py --db <数据库路径> jev-evaluate labels.json
 
 评估报告输出各 Choice/Score 问题的准确率与混淆矩阵，并对 Noul 问题列出 0.5、0.7、0.9 阈值的精确率、召回率与覆盖率。报告不设置生产阈值，也不启用自动路由。应以固定 ICP 的 20 家真实候选和人工标签记录改造前后质量；样本缺失时指标保持未知。
 
-`token-usage` 只统计 TradePilot 主动调用的模型；Studio 主控 Agent 的通用 LLM 用量需要从 Studio 单独取得。Studio 未提供用量、模型计费未知或人工标签缺失时，相应成本及质量指标保持 `null`，不能据此宣称已节省 Token。
+`token-usage` 按 Provider、Skill 和企业汇总 TradePilot 主动调用的模型，并列出有记录的 JEV Skill 结果缓存命中率。缓存命中率只覆盖已完成的 Skill 调用；直接调用 Python 服务的命中不在分母内。Studio 主控 Agent 的通用 LLM 用量需要从 Studio 单独取得。Studio 未提供用量、模型计费未知或人工标签缺失时，相应成本及质量指标保持 `null`，不能据此宣称已节省 Token。

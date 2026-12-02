@@ -48,6 +48,7 @@ def review_reply(db, reply_id, *, provider=None, model=None, ttl_hours=24):
              requested_model, requested_model, state_hash, POLICY_VERSION, now())).fetchone()
         if previous:
             return {'status': 'pending_human_review', 'reply_id': reply_id,
+                    'company_id': reply['company_id'],
                     'evaluation_id': previous['id'], 'cached': True,
                     'answers': json.loads(previous['answers_json'])}
     try:
@@ -57,6 +58,7 @@ def review_reply(db, reply_id, *, provider=None, model=None, ttl_hours=24):
                                   model=requested_model)
     except (JevError, ModelCallError):
         return {'status': 'manual_review_required', 'reply_id': reply_id,
+                'company_id': reply['company_id'],
                 'cached': False, 'answers': None}
     actual_model = result.get('model_version') or result['model']
     identifier = str(uuid4())
@@ -72,4 +74,5 @@ def review_reply(db, reply_id, *, provider=None, model=None, ttl_hours=24):
              json.dumps(result['answers'], ensure_ascii=False),
              json.dumps(result.get('usage', {})), 'completed', expires, now()))
     return {'status': 'pending_human_review', 'reply_id': reply_id,
+            'company_id': reply['company_id'],
             'evaluation_id': identifier, 'cached': False, 'answers': result['answers']}

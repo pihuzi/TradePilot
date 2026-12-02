@@ -1,6 +1,7 @@
 """Token plan M1: the gateway audits model calls without storing private input."""
 
 from tests.skill_scenario_fixture import SkillScenario
+from unittest.mock import patch
 
 
 class FakeProvider:
@@ -39,6 +40,10 @@ class ModelGatewayTests(SkillScenario):
         summary = usage_summary(self.db, company_id=company_id)
         self.assertEqual(summary['input_tokens'], 12)
         self.assertEqual(summary['unknown_cost_calls'], 1)
+        self.assertIsNone(summary['total_cost'])
+        self.assertEqual(summary['by_skill']['02-prospect-discovery']['calls'], 1)
+        self.assertEqual(summary['by_company'][str(company_id)]['input_tokens'], 12)
+        self.assertIsNone(summary['cache_hit_rate'])
         dumped = '\n'.join(str(tuple(row)) for row in self.db.execute('SELECT * FROM llm_usage'))
         self.assertNotIn('alice@example.org', dumped)
         self.assertNotIn('secret-password-123', dumped)
@@ -54,6 +59,20 @@ class ModelGatewayTests(SkillScenario):
         row = self.db.execute('SELECT * FROM llm_usage').fetchone()
         self.assertEqual(row['status'], 'failed')
         self.assertNotIn('secret-password-123', str(tuple(row)))
+
+    def test_cache_rate_uses_completed_jev_skill_invocations(self):
+        from services.token_monitor import usage_summary
+        from tests.test_jev_company_review import FakeJev
+        company_id = self.company()
+        with patch('services.jev_company_review.JevProvider.from_environment',
+                   return_value=FakeJev()):
+            for _ in range(2):
+                result = self.invoke('02-prospect-discovery', 'jev-review-company',
+                                     company_id=company_id, model='jev-2026-11')
+                self.assertEqual(result['status'], 'completed')
+        summary = usage_summary(self.db, company_id=company_id)
+        self.assertEqual(summary['cache_hit_rate'], 0.5)
+        self.assertEqual(summary['cache_observed_items'], 2)
 
 
 if __name__ == '__main__':
