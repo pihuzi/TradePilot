@@ -1,6 +1,7 @@
 """Authenticated bridge to Ekko Studio's configured JEV service."""
 
 import json
+import math
 import os
 import socket
 from time import sleep
@@ -48,21 +49,43 @@ def _valid_answers(questions, result):
         if not isinstance(answer, dict) or answer.get('type') != question['type']:
             raise JevError('invalid_response')
         kind = question['type']
+        def probability(value):
+            return (isinstance(value, (float, int)) and not isinstance(value, bool)
+                    and math.isfinite(value) and 0 <= value <= 1)
         if kind == 'noul':
             value = answer.get('noul')
-            if not isinstance(value, (float, int)) or isinstance(value, bool) or not 0 <= value <= 1:
+            if not probability(value):
                 raise JevError('invalid_response')
         else:
             confidence = answer.get('confidence')
-            if not isinstance(confidence, (float, int)) or isinstance(confidence, bool) or not 0 <= confidence <= 1:
+            if not probability(confidence):
                 raise JevError('invalid_response')
             if kind == 'choice' and answer.get('choice') not in question['criteria']:
                 raise JevError('invalid_response')
             if kind == 'score' and (not isinstance(answer.get('score'), (float, int)) or
                                     isinstance(answer['score'], bool) or
+                                    not math.isfinite(answer['score']) or
                                     not 0 <= answer['score'] <= len(question['criteria']) - 1):
                 raise JevError('invalid_response')
+        if 'probabilities' in answer:
+            values = answer['probabilities']
+            if (not isinstance(values, dict) or not values or
+                    any(not probability(item) for item in values.values()) or
+                    not math.isclose(sum(values.values()), 1, abs_tol=0.01)):
+                raise JevError('invalid_response')
+            if kind == 'choice' and set(values) != set(question['criteria']):
+                raise JevError('invalid_response')
+        if 'confidence' in answer and not probability(answer['confidence']):
+            raise JevError('invalid_response')
     if not isinstance(result.get('model'), str) or not result['model'].strip():
+        raise JevError('invalid_response')
+    if 'model_version' in result and (not isinstance(result['model_version'], str) or
+                                      not result['model_version'].strip()):
+        raise JevError('invalid_response')
+    usage = result.get('usage', {})
+    if not isinstance(usage, dict) or any(
+            key in usage and (type(usage[key]) is not int or usage[key] < 0)
+            for key in ('input_tokens', 'output_tokens', 'cached_tokens')):
         raise JevError('invalid_response')
     return result
 
@@ -117,7 +140,8 @@ class JevProvider:
                 with self.opener(request, timeout=self.timeout) as response:
                     result = json.loads(response.read(1024 * 1024))
                 validated = _valid_answers(questions, result)
-                return {'model': validated['model'], 'model_version': validated['model'],
+                return {'model': validated['model'],
+                        'model_version': validated.get('model_version', validated['model']),
                         'answers': validated['answers'], 'usage': validated.get('usage', {}),
                         'cost': None}
             except HTTPError as error:

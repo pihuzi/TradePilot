@@ -23,6 +23,7 @@ description: Use when 已审核资格客户、联系人来源和邮件正文. �
 3. 通过 `reply-import` 导入已授权邮箱取得的回复；核对发件人是否属于该企业联系人，以消息 ID 去重并保存原文与时间。
    `mailbox-sync` 提供 `company_id`、`source.mailbox`、`source.authorized_by`、`source.kind` 和可选 `limit`。`local_mailbox` 可导入授权邮箱导出的 `items`；IMAP/API 通过同一 Provider 接口安装适配器。主控需核实授权人身份和邮箱访问权限。
    `reply-import` 可附 `raw_message` 和明确的 `send_task_id`；`reply-evidence` 按 `reply_id` 返回原始正文、时间、分类、来源以及对应发送活动。没有显式关联时只标记最近同联系人的发送为推定关联；无发送记录时关联留空。
+   对已导入回复可调用 `jev-review-reply`，提供 `reply_id` 和可选 `model`，通过已配置的 Ekko Studio JEV 对回复意图与人工关注需求作一次影子判断。结果仅供人工复核，保留原规则分类、退订抑制和发送审批。正文超过预算或模型不可用时转人工处理。
 4. 分类积极、拒绝、退订、询价、样品、技术和转介绍回复；生成待人工处理任务。报价、交期、样品承诺须人工决定，不自动回复。
    分类结果保存在每封 `inbound_replies` 中。已提交发送任务收到对应联系人的回复时，共享销售状态转为积极回复、拒绝、待跟进或退订；未识别内容保持未知并待人工分类。
    `followup-list` 按企业 ID 返回结构化人工任务，包含 `reply_id`、`action_type` 和 `status`；询价、样品、技术及转介绍均进入待办队列。

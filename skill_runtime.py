@@ -39,6 +39,7 @@ CLI_SKILLS = {
     'draft-generate': '04-outreach-followup',
     'send': '04-outreach-followup',
     'reply-import': '04-outreach-followup',
+    'jev-review-reply': '04-outreach-followup',
     'feedback': '05-acquisition-intelligence', 'enrich-authorize': '05-acquisition-intelligence',
     'stats': '05-acquisition-intelligence',
     'report-acquisition': '05-acquisition-intelligence',

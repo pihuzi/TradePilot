@@ -1,6 +1,7 @@
 """JEV provider uses Studio's authenticated endpoint and validates answers."""
 
 import json
+import math
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from threading import Thread
 
@@ -117,6 +118,31 @@ class StudioJevProviderTests(SkillScenario):
             JevProvider.from_environment({'TRADEPILOT_STUDIO_URL':
                 f'http://127.0.0.1:{self.server.server_port}'})
         self.assertEqual(raised.exception.code, 'auth_missing')
+
+    def test_rejects_invalid_probabilities_and_usage(self):
+        from providers.jev_provider import JevError, _valid_answers
+        questions = {'kind': {'type': 'choice', 'criteria': {'a': 'A', 'b': 'B'}}}
+        base = {'model': 'jev-version', 'answers': {'kind': {
+            'type': 'choice', 'choice': 'a', 'confidence': 0.8,
+            'probabilities': {'a': 0.8, 'b': 0.2}}}}
+        for bad in ({'a': math.nan, 'b': 0.2}, {'a': 0.8, 'wrong': 0.2},
+                    {'a': 0.8, 'b': 0.8}):
+            with self.subTest(probabilities=bad), self.assertRaises(JevError):
+                _valid_answers(questions, {**base, 'answers': {'kind': {
+                    **base['answers']['kind'], 'probabilities': bad}}})
+        for bad in ({'input_tokens': -1}, {'output_tokens': 1.5},
+                    {'cached_tokens': True}, 'unknown'):
+            with self.subTest(usage=bad), self.assertRaises(JevError):
+                _valid_answers(questions, {**base, 'usage': bad})
+
+    def test_uses_actual_model_version_when_studio_supplies_it(self):
+        from providers.jev_provider import _valid_answers
+        questions = {'relevant': {'type': 'noul'}}
+        result = _valid_answers(questions, {'model': 'jev-latest',
+            'model_version': 'jev-2026-11', 'answers': {
+                'relevant': {'type': 'noul', 'noul': 0.7}},
+            'usage': {'input_tokens': 1, 'output_tokens': 0}})
+        self.assertEqual(result['model_version'], 'jev-2026-11')
 
 
 if __name__ == '__main__':

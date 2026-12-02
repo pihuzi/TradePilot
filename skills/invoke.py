@@ -108,6 +108,9 @@ def _execute(db, operation: str, data: dict):
     if operation == 'reply-import':
         from services.replies import import_reply
         return import_reply(db, data)
+    if operation == 'jev-review-reply':
+        from services.jev_reply_review import review_reply
+        return review_reply(db, data['reply_id'], model=data.get('model'))
     if operation == 'reply-evidence':
         from services.replies import reply_evidence
         return reply_evidence(db, data['reply_id'])
