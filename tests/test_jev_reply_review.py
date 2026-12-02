@@ -53,6 +53,25 @@ class JevReplyReviewTests(SkillScenario):
         self.assertEqual(self.db.execute('SELECT category FROM inbound_replies WHERE id=?',
                                         (reply['reply_id'],)).fetchone()[0], before)
 
+    def test_reply_cache_isolated_by_provider(self):
+        from services.jev_reply_review import review_reply
+        class AnotherReplyJev(FakeReplyJev):
+            name = 'another_jev'
+
+        company_id = self.company()
+        self.invoke('04-outreach-followup', 'contact-add', company_id=company_id,
+            contact={'job_title': 'Buyer', 'email': 'alice@example.org',
+                     'source_url': 'https://example.org/team'})
+        reply = self.invoke('04-outreach-followup', 'reply-import', company_id=company_id,
+            message_id='reply-provider', from_email='alice@example.org', subject='Info',
+            body='Please send details', received_at='2026-12-02T01:00:00Z')['data']
+        first = review_reply(self.db, reply['reply_id'], provider=FakeReplyJev(),
+                             model='jev-2026-11')
+        second = review_reply(self.db, reply['reply_id'], provider=AnotherReplyJev(),
+                              model='jev-2026-11')
+        self.assertFalse(first['cached'])
+        self.assertFalse(second['cached'])
+
 
 if __name__ == '__main__':
     import unittest

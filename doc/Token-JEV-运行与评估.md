@@ -14,7 +14,7 @@ TradePilot 保留五个业务 Skill 和聊天入口。JEV 只对已核验的企�
 - `jev-review-batch`：输入 1～20 个 `company_ids`、必填固定 `model`，可选 `batch_size`。逐家独立调用并关联企业 ID；重复执行时复用未变化的成功项，仅失败项重新请求。
 - `jev-review-reply`：输入已导入的 `reply_id` 和可选 `model`。一次请求判断回复意图、人工关注需求、跟进处理类别；保留原回复分类。
 
-两个操作都通过 `skill-invoke` 的 JSON 信封调用。成功时返回 `pending_human_review`，同一输入、模板版本、规则版本及固定模型版本命中有效缓存时返回 `cached=true`。服务失败时返回人工复核状态；超预算时明确报错并提示人工处理。不自动推进任何高风险业务状态。问题模板位于 `intelligence/jev_questions/`。
+两个操作都通过 `skill-invoke` 的 JSON 信封调用。成功时返回 `pending_human_review`，同一输入、Provider、模板版本、规则版本及固定模型版本命中有效缓存时返回 `cached=true`。服务失败时返回人工复核状态；超预算时明确报错并提示人工处理。不自动推进任何高风险业务状态。问题模板位于 `intelligence/jev_questions/`。
 
 ## 用量与人工评估
 

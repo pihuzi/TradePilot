@@ -38,13 +38,14 @@ def review_reply(db, reply_id, *, provider=None, model=None, ttl_hours=24):
     serialized = json.dumps(state, ensure_ascii=False, sort_keys=True, separators=(',', ':'))
     state_hash = sha256(serialized.encode('utf-8')).hexdigest()
     requested_model = model or os.environ.get('TRADEPILOT_JEV_MODEL')
+    provider_name = provider.name if provider is not None else JevProvider.name
     if requested_model:
         previous = db.execute('''SELECT id,answers_json FROM jev_evaluations
-            WHERE reply_id=? AND template_id=? AND template_version=?
+            WHERE provider=? AND reply_id=? AND template_id=? AND template_version=?
               AND requested_model=? AND model_version=? AND state_hash=?
               AND rule_version=? AND status='completed' AND expires_at>?
             ORDER BY created_at DESC,rowid DESC LIMIT 1''',
-            (reply_id, template['template_id'], template['template_version'],
+            (provider_name, reply_id, template['template_id'], template['template_version'],
              requested_model, requested_model, state_hash, POLICY_VERSION, now())).fetchone()
         if previous:
             return {'status': 'pending_human_review', 'reply_id': reply_id,
@@ -64,11 +65,11 @@ def review_reply(db, reply_id, *, provider=None, model=None, ttl_hours=24):
     identifier = str(uuid4())
     expires = (datetime.now(timezone.utc) + timedelta(hours=ttl_hours)).isoformat()
     with db:
-        db.execute('''INSERT INTO jev_evaluations(id,task_id,company_id,reply_id,operation,
+        db.execute('''INSERT INTO jev_evaluations(id,task_id,company_id,reply_id,provider,operation,
             template_id,template_version,requested_model,model_version,state_hash,
             rule_version,answers_json,usage_json,status,expires_at,created_at)
-            VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)''',
-            (identifier, current_task_id(), reply['company_id'], reply_id,
+            VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)''',
+            (identifier, current_task_id(), reply['company_id'], reply_id, provider_name,
              template['operation'], template['template_id'], template['template_version'],
              requested_model or actual_model, actual_model, state_hash, POLICY_VERSION,
              json.dumps(result['answers'], ensure_ascii=False),

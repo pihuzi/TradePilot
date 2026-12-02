@@ -14,7 +14,8 @@ from migrations import (company_master_v1, company_icp_v2, prospect_candidates_v
                         reply_evidence_v28, followup_tasks_v29,
                         followup_due_v30, followup_approval_v31,
                         opportunities_v32, model_usage_v33, context_snapshots_v34,
-                        jev_evaluations_v35, jev_reply_link_v36)
+                        jev_evaluations_v35, jev_reply_link_v36,
+                        jev_provider_cache_v37)
 
 
 MIGRATIONS = (
@@ -54,6 +55,7 @@ MIGRATIONS = (
     (34, 'context-snapshots-v34', context_snapshots_v34),
     (35, 'jev-evaluations-v35', jev_evaluations_v35),
     (36, 'jev-reply-link-v36', jev_reply_link_v36),
+    (37, 'jev-provider-cache-v37', jev_provider_cache_v37),
 )
 LATEST_VERSION = MIGRATIONS[-1][0]
 

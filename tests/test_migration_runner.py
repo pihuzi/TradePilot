@@ -19,10 +19,10 @@ class MigrationRunner(unittest.TestCase):
 
     def test_current_database_skips_migration_functions_on_reopen(self):
         with tp.connect(self.path) as db:
-            self.assertEqual(db.execute('PRAGMA user_version').fetchone()[0], 36)
+            self.assertEqual(db.execute('PRAGMA user_version').fetchone()[0], 37)
         with patch('migrations.company_master_v1.migrate', side_effect=AssertionError('migration repeated')):
             with tp.connect(self.path) as db:
-                self.assertEqual(db.execute('PRAGMA user_version').fetchone()[0], 36)
+                self.assertEqual(db.execute('PRAGMA user_version').fetchone()[0], 37)
 
     def test_future_database_is_rejected_before_schema_changes(self):
         with sqlite3.connect(self.path) as db:
@@ -41,7 +41,7 @@ class MigrationRunner(unittest.TestCase):
                 industry TEXT, description TEXT, status TEXT NOT NULL DEFAULT 'discovered',
                 score INTEGER, created_at TEXT NOT NULL, UNIQUE(icp_id,domain))''')
         with tp.connect(self.path) as db:
-            self.assertEqual(db.execute('PRAGMA user_version').fetchone()[0], 36)
+            self.assertEqual(db.execute('PRAGMA user_version').fetchone()[0], 37)
         with sqlite3.connect(self.path + '.pre-company-master-v1.bak') as backup:
             names = {row[0] for row in backup.execute("SELECT name FROM sqlite_master WHERE type='table'")}
             self.assertEqual(names, {'companies'})

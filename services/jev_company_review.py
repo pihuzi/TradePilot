@@ -24,14 +24,15 @@ def review_company(db, company_id, *, provider=None, model=None, ttl_hours=24):
     if set(context['state']) != set(template['input_fields']):
         raise ValueError('JEV 模板字段白名单与上下文不一致')
     requested_model = model or os.environ.get('TRADEPILOT_JEV_MODEL')
+    provider_name = provider.name if provider is not None else JevProvider.name
     rule_version = load_rules()['version']
     if requested_model:
         previous = db.execute('''SELECT id,answers_json,model_version FROM jev_evaluations
-            WHERE company_id=? AND operation=? AND template_id=? AND template_version=?
+            WHERE provider=? AND company_id=? AND operation=? AND template_id=? AND template_version=?
               AND requested_model=? AND model_version=? AND state_hash=? AND rule_version=?
               AND status='completed' AND expires_at>?
             ORDER BY created_at DESC,rowid DESC LIMIT 1''',
-            (company_id, template['operation'], template['template_id'],
+            (provider_name, company_id, template['operation'], template['template_id'],
              template['template_version'], requested_model, requested_model,
              context['context_hash'], rule_version, now())).fetchone()
         if previous:
@@ -51,11 +52,11 @@ def review_company(db, company_id, *, provider=None, model=None, ttl_hours=24):
     identifier = str(uuid4())
     expires = (datetime.now(timezone.utc) + timedelta(hours=ttl_hours)).isoformat()
     with db:
-        db.execute('''INSERT INTO jev_evaluations(id,task_id,company_id,operation,
+        db.execute('''INSERT INTO jev_evaluations(id,task_id,company_id,provider,operation,
             template_id,template_version,requested_model,model_version,state_hash,
             rule_version,answers_json,usage_json,status,expires_at,created_at)
-            VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)''',
-            (identifier, current_task_id(), company_id, template['operation'],
+            VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)''',
+            (identifier, current_task_id(), company_id, provider_name, template['operation'],
              template['template_id'], template['template_version'],
              requested_model or actual_model, actual_model, context['context_hash'],
              rule_version, json.dumps(result['answers'], ensure_ascii=False),

@@ -87,6 +87,18 @@ class JevCompanyReviewTests(SkillScenario):
         self.assertIsNone(result['answers'])
         self.assertEqual(self.db.execute('SELECT COUNT(*) FROM jev_evaluations').fetchone()[0], 0)
 
+    def test_same_model_from_different_provider_does_not_share_cache(self):
+        from services.jev_company_review import review_company
+        class AnotherJev(FakeJev):
+            name = 'another_jev'
+
+        company_id = self.company()
+        first = review_company(self.db, company_id, provider=FakeJev(), model='jev-2026-11')
+        second = review_company(self.db, company_id, provider=AnotherJev(), model='jev-2026-11')
+        self.assertFalse(first['cached'])
+        self.assertFalse(second['cached'])
+        self.assertEqual(self.db.execute('SELECT COUNT(*) FROM jev_evaluations').fetchone()[0], 2)
+
 
 if __name__ == '__main__':
     import unittest
