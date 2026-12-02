@@ -69,7 +69,17 @@ def start(db, conversation):
 
 def answer(run, extras=None):
     stage = run['stage']
+    state = run['state']
+    profile_keys = ('supplier', 'product', 'application', 'countries', 'industries', 'roles')
+    confirmed = {key: state[key] for key in profile_keys if key in state}
+    missing = [key for key in profile_keys if key not in confirmed]
+    pending = ('icp' if stage == 'icp_approval' else
+               'evidence' if stage == 'evidence_review' else
+               'qualification' if stage == 'qualification_review' else None)
+    summary = f"阶段:{stage}; 已填字段:{','.join(confirmed)}; 待填字段:{','.join(missing)}; 待审批:{pending or '无'}"
     result = {'run_id': run['id'], 'stage': stage, 'question': QUESTIONS.get(stage),
+              'confirmed_parameters': confirmed, 'missing_fields': missing,
+              'pending_approval': pending, 'summary': summary,
               'progress': {'supplier': '1/5 客户画像', 'product': '1/5 客户画像',
                            'application': '1/5 客户画像', 'countries': '1/5 客户画像',
                            'industries': '1/5 客户画像', 'roles': '1/5 客户画像',

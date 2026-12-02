@@ -69,6 +69,20 @@ class ChatFlow(unittest.TestCase):
         self.assertEqual(self.call('start')['run_id'], before['run_id'])
         self.assertEqual(self.db.execute('SELECT COUNT(*) FROM icp_profiles').fetchone()[0], 1)
 
+    def test_status_exposes_compact_confirmed_state_and_pending_approval(self):
+        started = self.call('start')
+        self.assertIn('supplier', started['missing_fields'])
+        self.assertEqual(started['pending_approval'], None)
+        for value in ('Factory', 'Industrial belt', 'Conveying', 'Germany', 'Machinery', 'Buyer'):
+            result = self.call(value=value)
+        self.assertEqual(result['pending_approval'], 'icp')
+        self.assertEqual(result['missing_fields'], [])
+        self.assertEqual(result['confirmed_parameters']['product'], 'Industrial belt')
+        self.assertLess(len(result['summary']), 400)
+        self.assertNotIn('body', result['summary'])
+        resumed = self.call('status')
+        self.assertEqual(resumed['summary'], result['summary'])
+
     def test_invalid_input_does_not_advance(self):
         self.call('start')
         with self.assertRaises(ValueError):
