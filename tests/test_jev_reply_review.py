@@ -11,12 +11,18 @@ class FakeReplyJev:
 
     def evaluate(self, state, questions, *, model=None):
         type(self).calls += 1
+        assert set(questions) == {'reply_intent', 'requires_human_attention',
+                                  'followup_action'}
         assert 'alice@example.org' not in str(state)
         return {'model': 'jev-2026-11', 'model_version': 'jev-2026-11',
                 'answers': {'reply_intent': {'type': 'choice', 'choice': 'quotation_request',
                     'confidence': 0.95, 'probabilities': {
                         'quotation_request': 0.95, 'rejection': 0.02, 'other': 0.03}},
-                    'requires_human_attention': {'type': 'noul', 'noul': 0.98}},
+                    'requires_human_attention': {'type': 'noul', 'noul': 0.98},
+                    'followup_action': {'type': 'choice', 'choice': 'human_review',
+                        'confidence': 0.9, 'probabilities': {
+                            'human_review': 0.9, 'draft_response': 0.08,
+                            'no_contact': 0.02}}},
                 'usage': {'input_tokens': 20, 'output_tokens': 2}, 'cost': None}
 
 

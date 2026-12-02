@@ -6,7 +6,8 @@ from skill_runtime import CLI_SKILLS
 POLICY_VERSION = 'token-routing-v1'
 JEV_OPERATIONS = frozenset({'prospect_relevance', 'company_type', 'product_match',
                             'evidence_support', 'reply_classification',
-                            'followup_action', 'jev-review-company', 'jev-review-reply'})
+                            'followup_action', 'jev-review-company', 'jev-review-batch',
+                            'jev-review-reply'})
 HIGH_RISK = frozenset({'send', 'qualify', 'draft-approve', 'icp-approve',
                         'send-resume', 'bounce-record', 'followup-complete'})
 

@@ -32,6 +32,10 @@ def _execute(db, operation: str, data: dict):
     if operation == 'jev-review-company':
         from services.jev_company_review import review_company
         return review_company(db, data['company_id'], model=data.get('model'))
+    if operation == 'jev-review-batch':
+        from services.jev_company_batch import review_company_batch
+        return review_company_batch(db, data['company_ids'], model=data.get('model'),
+                                    batch_size=data.get('batch_size', 10))
     if operation == 'candidate-add':
         return core.candidate_add(db, data['icp_id'], data['candidate'])
     if operation == 'candidate-list':

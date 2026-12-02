@@ -1,6 +1,6 @@
 {
   "template_id": "prospect_screen",
-  "template_version": "1",
+  "template_version": "2",
   "skill_name": "02-prospect-discovery",
   "operation": "prospect_relevance",
   "input_fields": ["company_name", "country", "industry", "website", "target_product", "target_application", "target_industries", "target_countries", "evidence"],
@@ -25,6 +25,19 @@
       "type": "score",
       "instructions": "Rate evidence-supported product and application relevance. Do not infer purchase intent.",
       "criteria": ["No evidence", "Weak indirect evidence", "Some application evidence", "Strong direct evidence", "Exact application evidence"]
+    },
+    "evidence_support": {
+      "type": "noul",
+      "instructions": "Do the supplied verified evidence excerpts directly support relevance to the target product and application? Treat absent or indirect evidence as uncertainty."
+    },
+    "purchase_signal": {
+      "type": "choice",
+      "instructions": "Classify a purchase signal only from explicit words in the supplied verified evidence. General product interest or website content is not proof of intent.",
+      "criteria": {
+        "explicit": "An explicit request to purchase, quote, sample, or source the target product.",
+        "ambiguous": "Possible interest is mentioned without a clear procurement request.",
+        "none": "No supported purchase signal in the supplied evidence."
+      }
     }
   }
 }

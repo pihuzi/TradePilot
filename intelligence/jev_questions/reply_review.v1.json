@@ -1,6 +1,6 @@
 {
   "template_id": "reply_review",
-  "template_version": "1",
+  "template_version": "2",
   "skill_name": "04-outreach-followup",
   "operation": "reply_classification",
   "input_fields": ["subject", "body"],
@@ -19,6 +19,15 @@
     "requires_human_attention": {
       "type": "noul",
       "instructions": "Does this message require a human representative to decide the next action?"
+    },
+    "followup_action": {
+      "type": "choice",
+      "instructions": "Suggest a next handling category from the customer's words only. This is advisory; do not send or approve anything.",
+      "criteria": {
+        "human_review": "A person should assess the request, quote, objection, or ambiguous intent.",
+        "draft_response": "A person may prepare a response draft for later approval.",
+        "no_contact": "The customer explicitly rejects contact or requests an unsubscribe review."
+      }
     }
   }
 }

@@ -6,6 +6,8 @@ TradePilot 原创代码采用 [MIT License](LICENSE)。若以 Ekko Studio 作为
 
 ## Studio 聊天式使用（推荐）
 
+Token 用量、Studio JEV 影子判断和人工评估的接入方式见 [Token 与 Studio JEV 运行说明](doc/Token-JEV-运行与评估.md)。
+
 在 Studio 聊天窗口直接说「开始开发客户」。TradePilot 聊天 Skill 将逐项询问产品、目标国家/行业/岗位，提示上传产品资料或直接用文字描述，再依次确认客户画像、展示搜索线索、核实企业及证据、审批资格、输出 Markdown 报告和可下载的 CSV/JSON。用户不需要运行命令、填写 JSON 或知道数据库 ID。说「继续开发客户」可恢复该会话的进度。
 
 聊天适配器 `chat_flow.py` 按 Studio 会话标识保存状态，Skill 负责自然语言提问与附件阅读；它不自动发送邮件，也不把未经核实的搜索结果称作客户。本机 Studio 的 Skills 外部目录已注册为 `/root/u01/TradePilot/skills`，可在 Skills 列表看到启用的 `tradepilot-chat`；新聊天输入「开始开发客户」触发。不提供独立图形表单组件，而是聊天窗口内逐轮提问。

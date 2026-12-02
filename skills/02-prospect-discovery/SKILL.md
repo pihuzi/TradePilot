@@ -7,7 +7,9 @@ description: Use when 已批准 ICP 与公开候选来源. 记录有来源的候
 
 ## JEV 影子判断
 
-可选调用 `jev-review-company`，传入已建立的 `company_id` 和可固定的 `model`。该操作从已核验企业资料构造有预算的上下文，将相关性、企业类型和产品匹配三个问题合并为一次 Studio JEV 请求，返回 `pending_human_review` 建议与证据 ID。未配置 Studio、超时或失败时返回 `manual_review_required`。调用不更改企业资格、抑制、审批或发送状态；同一输入、固定模型版本及规则版本在有效期内复用已审计结果。仍需按本 Skill 的身份核验和后续研究流程处理。
+可选调用 `jev-review-company`，传入已建立的 `company_id` 和可固定的 `model`。该操作从已核验企业资料构造有预算的上下文，将相关性、企业类型、产品匹配、证据支持及采购信号五个问题合并为一次 Studio JEV 请求，返回 `pending_human_review` 建议与证据 ID。采购信号仅表示模型对现有证据的分类，不代表已核实的购买意向。未配置 Studio、超时或失败时返回 `manual_review_required`。调用不更改企业资格、抑制、审批或发送状态；同一输入、固定模型版本及规则版本在有效期内复用已审计结果。仍需按本 Skill 的身份核验和后续研究流程处理。
+
+多个已建立企业可调用 `jev-review-batch`，传入 1～20 个不重复的 `company_ids`、固定的 `model` 与可选 `batch_size`（1～20，默认 10）。返回结果逐项带稳定企业 ID；每家企业仍以独立、有限上下文发出一次请求。重试同一批时，未变化的成功项命中缓存，只重新请求失败项。此操作不批量修改业务状态。
 
 ## 调用条件
 已批准 ICP 与公开候选来源。

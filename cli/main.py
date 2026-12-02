@@ -60,6 +60,13 @@ def main():
     p = sub.add_parser('report'); p.add_argument('company_id', type=int)
     sub.add_parser('stats')
     p = sub.add_parser('task-cost'); p.add_argument('task_id')
+    p = sub.add_parser('token-usage', help='汇总 TradePilot 主动模型调用')
+    p.add_argument('--task-id'); p.add_argument('--company-id', type=int)
+    p.add_argument('--skill-name')
+    p = sub.add_parser('token-baseline', help='查看指定 ICP 的模型用量基线')
+    p.add_argument('icp_id', type=int)
+    p = sub.add_parser('jev-evaluate', help='以人工标签评估已保存的 JEV 判断')
+    p.add_argument('file')
     p = sub.add_parser('skill-invoke', help='执行统一 JSON Skill 调用'); p.add_argument('file')
     args = parser.parse_args()
     task_id = None
@@ -83,6 +90,19 @@ def main():
                 dump(result)
                 if result['status'] == 'failed':
                     sys.exit(1)
+                return
+            if cmd == 'token-usage':
+                from services.token_monitor import usage_summary
+                dump(usage_summary(db, task_id=args.task_id, company_id=args.company_id,
+                                   skill_name=args.skill_name))
+                return
+            if cmd == 'token-baseline':
+                from services.token_baseline import baseline_report
+                dump(baseline_report(db, args.icp_id))
+                return
+            if cmd == 'jev-evaluate':
+                from services.jev_quality import evaluate_labels
+                dump(evaluate_labels(db, load(args.file)))
                 return
             if cmd == 'send' and args.retry_of:
                 fail('邮件发送重试需要先确认投递状态和幂等键')

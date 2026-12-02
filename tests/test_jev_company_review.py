@@ -10,6 +10,8 @@ class FakeJev:
 
     def evaluate(self, state, questions, *, model=None):
         type(self).calls += 1
+        assert set(questions) == {'relevant', 'company_type', 'product_match',
+                                  'evidence_support', 'purchase_signal'}
         return {'model': 'jev-2026-11', 'model_version': 'jev-2026-11',
                 'answers': {
                     'relevant': {'type': 'noul', 'noul': 0.92},
@@ -20,7 +22,11 @@ class FakeJev:
                     'product_match': {'type': 'score', 'score': 3.6,
                                       'confidence': 0.86, 'probabilities': {
                                           '0': 0.01, '1': 0.02, '2': 0.05,
-                                          '3': 0.20, '4': 0.72}}},
+                                          '3': 0.20, '4': 0.72}},
+                    'evidence_support': {'type': 'noul', 'noul': 0.72},
+                    'purchase_signal': {'type': 'choice', 'choice': 'none',
+                        'confidence': 0.8, 'probabilities': {
+                            'explicit': 0.05, 'ambiguous': 0.15, 'none': 0.8}}},
                 'usage': {'input_tokens': 40, 'output_tokens': 4}, 'cost': None}
 
 
@@ -37,6 +43,8 @@ class JevCompanyReviewTests(SkillScenario):
         second = review_company(self.db, company_id, provider=FakeJev(), model='jev-2026-11')
         self.assertEqual(first['status'], 'pending_human_review')
         self.assertEqual(first['answers']['company_type']['choice'], 'manufacturer')
+        self.assertEqual(set(first['answers']), {'relevant', 'company_type', 'product_match',
+                                                 'evidence_support', 'purchase_signal'})
         self.assertFalse(first['cached'])
         self.assertTrue(second['cached'])
         self.assertEqual(FakeJev.calls, 1)
