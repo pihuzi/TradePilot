@@ -10,6 +10,10 @@ Token 用量、Studio JEV 影子判断和人工评估的接入方式见 [Token �
 
 在 Studio 聊天窗口直接说「开始开发客户」。TradePilot 聊天 Skill 将逐项询问产品、目标国家/行业/岗位，提示上传产品资料或直接用文字描述，再依次确认客户画像、展示搜索线索、核实企业及证据、审批资格、输出 Markdown 报告和可下载的 CSV/JSON。用户不需要运行命令、填写 JSON 或知道数据库 ID。说「继续开发客户」可恢复该会话的进度。
 
+外部数据和真实邮箱为可选项。用户可在聊天中说「配置外部服务」，逐项选择 Apollo、Hunter、IMAP、SMTP 或「跳过」；也可在菜单回复「停用Hunter」等并确认停用。Apollo/Hunter 需要 API Key 和用户批准的最大调用次数；IMAP/SMTP 需要服务器、端口、邮箱账户、授权人及应用密码。配置后还须回复「确认启用」；只配置不会自动查询、收件或发信。Apollo/Hunter 的次数上限并非金额预算，供应商实际费用由账户定价决定。聊天中输入的 Key 不进入 TradePilot 的 SQLite 审计表，凭据保存在 `TRADEPILOT_SECRETS_DIR` 指定目录（默认 `.tradepilot-secrets/`）的权限 0600 文件中；**Studio 自身的聊天历史仍可能保存用户输入的 Key**，部署时应按实际密钥管理要求决定是否允许在聊天中提交。
+
+启用后的 Skill 调用仅传 `source.kind` 与本会话 `source.conversation`，密钥由 Provider 本地读取。Apollo/Hunter 查询返回带原始来源 URL 的待核实联系人，不自动入库；IMAP 同步须匹配已确认的邮箱和授权人。已审批草稿使用聊天配置的 SMTP 发信时，`send` 的 `data.conversation` 必须是同一会话；原环境变量 SMTP 配置仍可使用。外部 API 的实际账户权限和响应需在部署环境核验；项目测试使用模拟供应商响应，不代表已用真实账户完成联调。
+
 聊天适配器 `chat_flow.py` 按 Studio 会话标识保存状态，Skill 负责自然语言提问与附件阅读；它不自动发送邮件，也不把未经核实的搜索结果称作客户。本机 Studio 的 Skills 外部目录已注册为 `/root/u01/TradePilot/skills`，可在 Skills 列表看到启用的 `tradepilot-chat`；新聊天输入「开始开发客户」触发。不提供独立图形表单组件，而是聊天窗口内逐轮提问。
 
 ## 旧版终端向导（非面向客户）
@@ -73,10 +77,10 @@ python3 tradepilot.py --db tradepilot.db feedback 1 unsubscribe --note '要求�
 python3 tradepilot.py --db tradepilot.db enrich-authorize 1 Vendor contact --cost 1 --budget 5 --reviewer '审批人'
 ```
 
-`send` 只有在人工资格、联系人邮箱人工核验及草稿审批、配置 SMTP 后才实际发送；支持 `SMTP_HOST`、`SMTP_PORT`（默认 465/TLS）、`SMTP_FROM`、可选 `SMTP_USER` 和 `SMTP_PASSWORD`。环境变量 `TRADEPILOT_STOP=1` 是全局停止开关。退订、拒绝、退信禁止再次触达。SMTP 接受不代表送达；本版本没有自动收件箱读取，`reply-import` 可导入授权邮箱取得的回复并生成待人工处理任务，`feedback` 仍可登记事件。`enrich-authorize` 只检查门槛、预算并记授权日志，**未集成付费供应商，也不会实际付费**。不得把 `--reviewer` 参数当成身份认证，生产部署必须由宿主系统实施授权与审计。联系人身份/邮箱即使有来源也默认未核验；邮件正文由人工提供，不由规则引擎臆造。
+`send` 只有在人工资格、联系人邮箱人工核验及草稿审批、配置 SMTP 后才实际发送；支持 `SMTP_HOST`、`SMTP_PORT`（默认 465/TLS）、`SMTP_FROM`、可选 `SMTP_USER` 和 `SMTP_PASSWORD`。环境变量 `TRADEPILOT_STOP=1` 是全局停止开关。退订、拒绝、退信禁止再次触达。SMTP 接受不代表送达；`reply-import` 可导入授权邮箱取得的回复，聊天确认后的 IMAP 可通过 `mailbox-sync` 读取。`enrich-authorize` 仍只检查门槛、预算并记授权日志；Apollo/Hunter 联系人查询使用独立的聊天确认及调用次数限制。不得把 `--reviewer` 参数当成身份认证，生产部署必须由宿主系统实施授权与审计。联系人身份/邮箱即使有来源也默认未核验；邮件正文由人工提供，不由规则引擎臆造。
 
 `stats` 的 `qualified` 为人工通过的企业数、`sent` 为 SMTP 接受次数、`positive_replies` 为登记的正向回复事件数、`opportunities` 为发生机会事件的去重企业数，`reply_rate=positive_replies/sent`（分母为零时为 null）。报告不自动更改 ICP。SQLite 文件包含个人数据，不应提交到版本库。
 
 ## 当前边界
 
-这是可运行的本地试点实现：在线搜索仍依赖 Bing RSS；目录和已取得的搜索结果可离线导入，尚无贸易数据 Provider。官网研究支持同域名有限多页面，关键文本仍需人工核验。尚无 PDF 解析、技术邮箱投递验证、实时 IMAP/API 收件同步、调度、身份鉴权与法规评估。联网源质量、站点条款和目标市场营销合规须由部署方评估。导出可重定向 CLI JSON 到文件，Markdown 研究结论由主控 Agent 依据结构化证据撰写；请勿将推断写成已证实事实。
+这是可运行的本地试点实现：在线搜索仍依赖 Bing RSS；目录和已取得的搜索结果可离线导入，尚无贸易数据发现 Provider。官网研究支持同域名有限多页面，关键文本仍需人工核验。已支持聊天授权后的 IMAP 收件读取；邮箱 API 适配器、PDF 解析、技术邮箱投递验证、调度、身份鉴权与法规评估仍需部署方完善。联网源质量、站点条款和目标市场营销合规须由部署方评估。导出可重定向 CLI JSON 到文件，Markdown 研究结论由主控 Agent 依据结构化证据撰写；请勿将推断写成已证实事实。

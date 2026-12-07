@@ -6,6 +6,7 @@ from skill_runtime import STAGE_SKILLS
 START = frozenset({'开始开发客户', '新建开发客户'})
 CONTINUE = frozenset({'继续开发客户'})
 STATUS = frozenset({'查看进度', '进度', '当前进度'})
+INTEGRATION = frozenset({'配置外部服务', '配置供应商', '配置邮箱'})
 APPROVAL_CHOICES = {
     'icp_approval': frozenset({'确认', '修改'}),
     'evidence_review': frozenset({'确认核验', '跳过'}),
@@ -29,6 +30,8 @@ def route_chat_input(payload, stage=None):
             action, intent = 'status', 'continue'
         elif message in STATUS:
             action, intent = 'status', 'status'
+        elif message in INTEGRATION:
+            action, intent = 'integration-menu', 'integration_setup'
         elif stage in APPROVAL_CHOICES and message not in APPROVAL_CHOICES[stage]:
             action, intent = 'classify-intent', 'clarify'
         else:
@@ -37,9 +40,9 @@ def route_chat_input(payload, stage=None):
         if intent == 'clarify':
             normalized = {'action': 'classify-intent', 'message': message,
                           'clarify_approval': True}
-    elif action in ('start', 'status', 'reply', 'classify-intent'):
+    elif action in ('start', 'status', 'reply', 'classify-intent', 'integration-menu'):
         intent = {'start': 'start', 'status': 'status', 'reply': 'stage_reply',
-                  'classify-intent': 'classify'}[action]
+                  'classify-intent': 'classify', 'integration-menu': 'integration_setup'}[action]
     else:
         raise ValueError('action 必须是 start/status/reply/message/classify-intent')
     skill = ('01-market-icp' if action in ('start', 'classify-intent') else

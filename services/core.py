@@ -392,7 +392,7 @@ def outreach_content_hash(subject, body):
     return hashlib.sha256(payload.encode('utf-8')).hexdigest()
 
 
-def send(db, identifier, daily_limit, idempotency_key=None):
+def send(db, identifier, daily_limit, idempotency_key=None, conversation=None):
     from services.sales_state import advance_sales
     from services.send_control import is_stopped
     from services.suppression import suppression_reason
@@ -420,6 +420,9 @@ def send(db, identifier, daily_limit, idempotency_key=None):
         fail('每日发送上限必须为正整数')
     if load_settings().stop or is_stopped(db):
         fail('全局停止开关已启用')
+    if conversation is not None:
+        from services.integration_config import enabled_config
+        enabled_config(db, conversation, 'smtp')
     task_id = str(uuid.uuid4())
     if db.in_transaction:
         fail('发送前必须先提交其他数据库操作')
@@ -473,7 +476,10 @@ def send(db, identifier, daily_limit, idempotency_key=None):
             advance_sales(db, identifier, 'suppressed', 'suppression_list')
         fail('企业或邮箱在抑制名单；发送任务已停止')
     try:
-        submit_smtp(db, item)
+        if conversation is None:
+            submit_smtp(db, item)
+        else:
+            submit_smtp(db, item, conversation=conversation)
     except Exception as exc:
         with db:
             db.execute('UPDATE send_tasks SET status=?,error=?,updated_at=? WHERE task_id=?',

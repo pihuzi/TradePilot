@@ -14,6 +14,20 @@ class SkillInvocationError(ValueError):
         self.code = code
 
 
+_SECRET_FIELDS = frozenset({'api_key', 'apikey', 'password', 'secret',
+                            'access_token', 'refresh_token', 'smtp_password',
+                            'hunter_key', 'apollo_key'})
+
+
+def _contains_secret_field(value):
+    if isinstance(value, dict):
+        return any(str(key).lower() in _SECRET_FIELDS or _contains_secret_field(item)
+                   for key, item in value.items())
+    if isinstance(value, list):
+        return any(_contains_secret_field(item) for item in value)
+    return False
+
+
 def _execute(db, operation: str, data: dict):
     """Map the shared operation names to existing Core services."""
     if operation == 'jev-review-icp':
@@ -113,7 +127,7 @@ def _execute(db, operation: str, data: dict):
         return core.approve_draft(db, data['id'], data['reviewer'])
     if operation == 'send':
         return core.send(db, data['id'], data.get('daily_limit', 20),
-                         data.get('idempotency_key'))
+                         data.get('idempotency_key'), data.get('conversation'))
     if operation in ('send-stop', 'send-resume'):
         from services.send_control import set_send_stop
         return set_send_stop(db, operation == 'send-stop', data['reviewer'])
@@ -195,6 +209,9 @@ def invoke_skill(db, request: dict) -> dict:
     errors = validate_envelope(request, 'input')
     if errors:
         raise SkillInvocationError('INVALID_INPUT', '; '.join(errors))
+    if _contains_secret_field(request):
+        raise SkillInvocationError('SECRET_IN_SKILL_INPUT',
+                                   '请通过聊天配置流程提交密钥；Skill 输入不接受密钥字段')
     data = request['data']
     operation = data.get('operation')
     if not isinstance(operation, str) or operation not in CLI_SKILLS:

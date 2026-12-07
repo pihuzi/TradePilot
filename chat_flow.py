@@ -11,6 +11,115 @@ import wizard
 from task_runtime import begin_task, current_task_id, finish_task
 from skill_runtime import begin_skill, finish_skill
 from config.settings import load_settings
+from services.integration_config import activate_secret, delete_secret, save_secret
+
+INTEGRATION_QUESTIONS = {
+    'select': '是否启用外部服务？回复 Apollo、Hunter、IMAP、SMTP 或「跳过」；已启用服务可回复「停用Hunter」等。Apollo/Hunter 可能产生供应商费用；默认均不调用。',
+    'secret': '请提供该服务的 API Key 或邮箱应用密码。仅保存到本机权限为 0600 的凭据文件，不写入 TradePilot 数据库；Studio 聊天记录仍可能保存这条消息。如需避免聊天记录，请由部署管理员通过安全输入设置凭据。',
+    'confirm': '配置已暂存。回复「确认启用」才激活，或「取消」删除暂存凭据。',
+    'disable_confirm': '回复「确认停用」删除该服务凭据并撤销启用状态，或回复「取消」保留原配置。',
+}
+SERVICE_LABELS = {'Apollo': 'apollo', 'Hunter': 'hunter', 'IMAP': 'imap', 'SMTP': 'smtp'}
+DETAIL_FIELDS = {
+    'apollo': ('max_calls',), 'hunter': ('max_calls',),
+    'imap': ('host', 'port', 'mailbox', 'user', 'authorized_by'),
+    'smtp': ('host', 'port', 'from', 'user', 'authorized_by'),
+}
+DETAIL_QUESTIONS = {
+    'max_calls': '你批准最多调用该付费接口多少次？请回复 1～100 的整数。实际费用由供应商账户定价决定。',
+    'host': '邮箱服务器地址是什么？',
+    'port': '邮箱服务器端口是什么？IMAP 常见为 993，SMTP SSL 常见为 465。',
+    'mailbox': '已授权的收件邮箱地址是什么？',
+    'from': '发件地址是什么？',
+    'user': '邮箱登录用户名是什么？',
+    'authorized_by': '谁授权访问该邮箱？请提供授权人姓名或身份标识。',
+}
+
+
+def _integration_details(service, value):
+    if isinstance(value, str):
+        parts = [part.strip().split('=', 1) for part in value.split(';') if part.strip()]
+        if any(len(part) != 2 for part in parts):
+            raise ValueError('请按 字段=值;字段=值 提供参数')
+        value = {key.strip(): item.strip() for key, item in parts}
+    if not isinstance(value, dict):
+        raise ValueError('请提供配置参数')
+    required = DETAIL_FIELDS[service]
+    if set(value) != set(required) or any(not str(value[key]).strip() for key in required):
+        raise ValueError('配置字段不完整或包含未知字段；请按当前提示提供')
+    result = {key: str(value[key]).strip() for key in required}
+    if service in ('apollo', 'hunter'):
+        if not result['max_calls'].isdigit() or not 1 <= int(result['max_calls']) <= 100:
+            raise ValueError('max_calls 必须为 1 至 100 的整数')
+        result['max_calls'] = int(result['max_calls'])
+    else:
+        if not result['port'].isdigit() or not 1 <= int(result['port']) <= 65535:
+            raise ValueError('端口无效')
+        result['port'] = int(result['port'])
+        if service == 'imap' and '@' not in result['mailbox']:
+            raise ValueError('邮箱地址无效')
+        if service == 'smtp' and '@' not in result['from']:
+            raise ValueError('发件地址无效')
+    return result
+
+
+def _integration_reply(run, conversation, value):
+    setup_state = run['state']['integration_setup']
+    phase = setup_state['phase']
+    if value == '取消' or (phase == 'select' and value == '跳过'):
+        if setup_state.get('service'):
+            delete_secret(conversation, setup_state['service'], pending=True)
+        del run['state']['integration_setup']
+        return '外部服务配置已结束；原客户开发流程继续。'
+    if phase == 'select':
+        if isinstance(value, str) and value.startswith('停用'):
+            service = SERVICE_LABELS.get(value.removeprefix('停用').strip())
+            if not service or service not in run['state'].get('integrations', {}):
+                raise ValueError('该服务尚未启用')
+            setup_state.update(service=service, phase='disable_confirm')
+            return f'即将停用 {service}，等待你确认。'
+        service = SERVICE_LABELS.get(value)
+        if service is None:
+            raise ValueError('请回复 Apollo、Hunter、IMAP、SMTP 或「跳过」')
+        setup_state.update(service=service, phase='details')
+        return f'已选择 {service}；尚未启用。'
+    if phase == 'details':
+        service = setup_state['service']
+        fields = setup_state.setdefault('fields', {})
+        if isinstance(value, dict) or isinstance(value, str) and '=' in value:
+            config = _integration_details(service, value)
+        else:
+            current = next(field for field in DETAIL_FIELDS[service] if field not in fields)
+            if not isinstance(value, str) or not value.strip():
+                raise ValueError('请提供当前询问的配置参数')
+            fields[current] = value.strip()
+            if len(fields) < len(DETAIL_FIELDS[service]):
+                return '已记录这一项配置。'
+            config = _integration_details(service, fields)
+        setup_state['config'] = config
+        setup_state.pop('fields', None)
+        setup_state['phase'] = 'secret'
+        return '参数已暂存；下一步提供 API Key 或应用密码。'
+    if phase == 'secret':
+        save_secret(conversation, setup_state['service'], value, pending=True)
+        setup_state['phase'] = 'confirm'
+        return '凭据已暂存，等待确认。'
+    if phase == 'disable_confirm':
+        if value != '确认停用':
+            raise ValueError('请回复「确认停用」或「取消」')
+        service = setup_state['service']
+        delete_secret(conversation, service)
+        run['state'].get('integrations', {}).pop(service, None)
+        del run['state']['integration_setup']
+        return f'{service} 已停用，凭据已删除。'
+    if value != '确认启用':
+        raise ValueError('请回复「确认启用」或「取消」')
+    service = setup_state['service']
+    activate_secret(conversation, service)
+    run['state'].setdefault('integrations', {})[service] = {
+        **setup_state['config'], 'enabled': True, 'confirmed_at': tp.now()}
+    del run['state']['integration_setup']
+    return f'{service} 已启用；每次实际调用仍需由你明确要求。'
 
 QUESTIONS = {
     'supplier': '你公司的名称是什么？',
@@ -20,13 +129,13 @@ QUESTIONS = {
     'industries': '目标客户属于哪些行业？多个请用逗号分开。',
     'roles': '希望联系客户企业的哪些岗位？例如采购经理、工程负责人。多个请用逗号分开。',
     'icp_approval': '这是你的客户画像。请回复「确认」进入找客户，或回复「修改」重新填写；不会擅自扩大产品适用范围。',
-    'candidate_choice': '要开始找客户吗？回复「搜索」获取公开搜索参考，或直接发送已核实的企业名称、官网和发现来源 URL；没有资料可回复「暂停」。',
+    'candidate_choice': '要启用 Apollo/Hunter 等可能收费的联系人服务吗？可回复「配置外部服务」逐项确认；默认跳过。现在找客户可回复「搜索」获取公开参考，或提供已核实的企业名称、官网与来源 URL；没有资料可回复「暂停」。',
     'candidate_import': '请在聊天中提供已核实的企业名称、官网 URL、发现来源 URL（可附国家、行业、来源摘录）。也可以逐家提供；回复「完成」进入研究。搜索网页标题不能直接当企业事实。',
     'evidence_choice': '需要继续补充该企业的业务证据吗？请提供原始页面 URL、原文摘录、它直接证明了什么；或回复「评估」。公开活动不等于采购意向。',
     'evidence_review': '请打开所列原始页面核对摘录。回复「确认核验」记录人工核验，或「跳过」保持未核验；不要把推测当作事实。',
     'qualification_review': '该客户达到资格待审门槛。回复「通过」或「拒绝」；通过仅表示值得开发，不证明其准备采购。',
     'next_company': '该企业已研究完毕。回复「继续」研究下一家，或「完成」生成报告。',
-    'draft_choice': '要为已通过资格的客户准备开发邮件草稿吗？回复「草稿」或「跳过」。不会自动发信。',
+    'draft_choice': '要为已通过资格的客户准备开发邮件草稿吗？回复「草稿」或「跳过」。如需真实邮箱，可先回复「配置外部服务」选择 IMAP/SMTP；不会自动发信。',
     'draft_input': '请提供联系人岗位、信息来源 URL、邮件主题和正文；可附联系人姓名与邮箱。若暂时没有，回复「跳过」。草稿仅保存，不审批、不发送。',
 }
 
@@ -61,9 +170,11 @@ def start(db, conversation):
         with db:
             db.execute('UPDATE chat_runs SET conversation=? WHERE id=?',
                        (f'{conversation}#archived-{existing["id"]}', existing['id']))
+    initial_state = {'integrations': existing['state'].get('integrations', {})} if existing else {}
     with db:
         identifier = db.execute('INSERT INTO chat_runs(conversation,stage,state,updated_at) VALUES(?,?,?,?)',
-                                (conversation, 'supplier', '{}', tp.now())).lastrowid
+                                (conversation, 'supplier', json.dumps(initial_state, ensure_ascii=False),
+                                 tp.now())).lastrowid
     return get(db, conversation)
 
 
@@ -89,6 +200,21 @@ def answer(run, extras=None):
                            'next_company': '3/5 客户研究', 'draft_choice': '4/5 触达草稿',
                            'draft_input': '4/5 触达草稿', 'done': '5/5 报告交付'}[stage],
               'done': stage == 'done'}
+    result['integrations'] = state.get('integrations', {})
+    if stage == 'candidate_choice' and state.get('integration_declined'):
+        result['question'] = '要开始找客户吗？回复「搜索」获取公开搜索参考，或提供已核实的企业名称、官网与发现来源 URL；没有资料可回复「暂停」。'
+    if state.get('integration_setup'):
+        setup_state = state['integration_setup']
+        phase = setup_state['phase']
+        result['integration_status'] = {'select': 'awaiting_choice', 'details': 'awaiting_details',
+                                        'secret': 'awaiting_secret', 'confirm': 'awaiting_confirmation',
+                                        'disable_confirm': 'awaiting_disable_confirmation'}[phase]
+        if phase == 'details':
+            field = next(field for field in DETAIL_FIELDS[setup_state['service']]
+                         if field not in setup_state.get('fields', {}))
+            result['question'] = DETAIL_QUESTIONS[field]
+        else:
+            result['question'] = INTEGRATION_QUESTIONS[phase]
     if extras:
         result.update(extras)
     return result
@@ -137,6 +263,13 @@ def _step(db, conversation, payload, output='outputs'):
         raise ValueError('尚未开始；请先发送「开始开发客户」')
     if action == 'status':
         return answer(run)
+    if action == 'integration-menu':
+        pending = run['state'].get('integration_setup')
+        if pending and pending.get('service'):
+            delete_secret(conversation, pending['service'], pending=True)
+        run['state']['integration_setup'] = {'phase': 'select'}
+        store(db, run)
+        return answer(run, {'notice': '你可以逐项决定是否启用；选择「跳过」继续原流程。'})
     if action == 'classify-intent':
         from services.jev_structured import review_structured
         message = payload.get('message')
@@ -150,6 +283,10 @@ def _step(db, conversation, payload, output='outputs'):
         raise ValueError('action 必须是 start/status/reply/message/classify-intent')
     stage, state = run['stage'], run['state']
     value = payload.get('value')
+    if state.get('integration_setup'):
+        notice = _integration_reply(run, conversation, value)
+        store(db, run)
+        return answer(run, {'notice': notice})
     if isinstance(value, dict) and stage not in ('candidate_choice', 'candidate_import', 'evidence_choice', 'draft_input'):
         raise ValueError('本步骤请使用文字或确认选项回答')
     notice = None
@@ -170,11 +307,14 @@ def _step(db, conversation, payload, output='outputs'):
         elif value == '确认':
             tp.approve_icp(db, state['icp_id'], 'Studio 用户确认（会话操作；非身份认证）')
             run['stage'] = 'candidate_choice'
-            notice = '客户画像已确认。'
+            notice = '客户画像已确认。可回复「配置外部服务」选择 Apollo/Hunter 或真实邮箱；也可直接继续找客户。'
         else:
             raise ValueError('请回复「确认」或「修改」')
     elif stage == 'candidate_choice':
-        if value == '暂停':
+        if value in ('不使用', '暂不使用', '跳过'):
+            state['integration_declined'] = True
+            notice = '已跳过付费联系人服务；仍可继续公开搜索或提供已核实企业。'
+        elif value == '暂停':
             notice = '已保存进度。下次发送「继续开发客户」即可接着做。'
         elif value == '搜索':
             hits = tp.search_candidates(db, state['icp_id'], 10)
@@ -280,7 +420,9 @@ def _step(db, conversation, payload, output='outputs'):
 def step(db, conversation, payload, output='outputs'):
     from services.chat_router import route_chat_input
     previous = get(db, conversation) if isinstance(conversation, str) and conversation.strip() else None
-    normalized, chat_route = route_chat_input(payload, previous['stage'] if previous else None)
+    route_stage = ('integration_setup' if previous and previous['state'].get('integration_setup')
+                   else previous['stage'] if previous else None)
+    normalized, chat_route = route_chat_input(payload, route_stage)
     task_id = begin_task(db, 'chat.step')
     from services.model_router import record_route, finish_route
     route_id, _ = record_route(db, 'chat.step')

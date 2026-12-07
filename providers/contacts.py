@@ -1,11 +1,17 @@
 """Replaceable contact enrichment boundary; never auto-verifies candidates."""
 
 from abc import ABC, abstractmethod
+import json
 import re
+from urllib.parse import urlparse, urlencode
+from urllib.request import Request
+import urllib.request
 
 from domain.common import url, require
+from call_costs import record_usage
 from services.contact_roles import classify_contact_role
 from task_runtime import now
+from services.integration_config import read_secret, reserve_call
 
 
 class ContactProvider(ABC):
@@ -39,6 +45,48 @@ class AdapterContactProvider(ContactProvider):
         return self.adapter.enrich(company, limit)
 
 
+class LiveContactAdapter:
+    """Apollo people search and Hunter domain search; results remain unverified."""
+
+    def __init__(self, db, conversation, name, key):
+        self.db, self.conversation = db, conversation
+        self.name, self.key = name, key
+
+    def enrich(self, company, limit):
+        domain = urlparse(company['website']).hostname
+        if not domain:
+            raise ValueError('企业官网域名缺失')
+        if self.name == 'hunter':
+            endpoint = 'https://api.hunter.io/v2/domain-search?' + urlencode({
+                'domain': domain, 'limit': limit, 'api_key': self.key})
+            request = Request(endpoint, headers={'Accept': 'application/json'})
+        else:
+            request = Request('https://api.apollo.io/api/v1/mixed_people/api_search',
+                data=json.dumps({'q_organization_domains_list': [domain],
+                                 'page': 1, 'per_page': limit}).encode('utf-8'),
+                headers={'Content-Type': 'application/json', 'X-Api-Key': self.key})
+        reserve_call(self.db, self.conversation, self.name)
+        record_usage(self.db, provider=self.name, amount=None)
+        try:
+            with urllib.request.urlopen(request, timeout=20) as response:
+                data = json.loads(response.read())
+        except Exception as exc:
+            # HTTP errors may contain the Hunter query-string key; never persist them.
+            raise ValueError(f'{self.name} 请求失败；请核对服务授权及配置') from None
+        if self.name == 'hunter':
+            people = data.get('data', {}).get('emails', [])
+            return [{'name': ' '.join(filter(None, (person.get('first_name'), person.get('last_name')))),
+                    'job_title': person.get('position'), 'email': person.get('value'),
+                    'source_url': next((source.get('uri') for source in person.get('sources', [])
+                                        if source.get('uri')), None)}
+                    for person in people if person.get('position') and person.get('sources')]
+        people = data.get('people', [])
+        return [{'name': ' '.join(filter(None, (person.get('first_name'), person.get('last_name')))),
+                 'job_title': person.get('title'), 'email': person.get('email'),
+                 'source_url': person.get('linkedin_url')}
+                for person in people if person.get('title') and person.get('linkedin_url')]
+
+
 _FACTORIES = {'local_contacts': lambda source: LocalContactProvider(source.get('items')),
               'apollo': lambda source: AdapterContactProvider('apollo', None),
               'hunter': lambda source: AdapterContactProvider('hunter', None)}
@@ -50,10 +98,18 @@ def register_contact_provider(name, factory):
     _FACTORIES[name] = factory
 
 
-def create_contact_provider(source):
+def create_contact_provider(source, db=None):
     if not isinstance(source, dict) or source.get('kind') not in _FACTORIES:
         raise ValueError('未知联系人 Provider')
-    provider = _FACTORIES[source['kind']](source)
+    kind = source['kind']
+    if kind in ('apollo', 'hunter') and source.get('conversation'):
+        if db is None:
+            raise ValueError('需要数据库连接核对授权')
+        conversation = source['conversation']
+        provider = AdapterContactProvider(kind, LiveContactAdapter(
+            db, conversation, kind, read_secret(conversation, kind)))
+    else:
+        provider = _FACTORIES[kind](source)
     if not isinstance(provider, ContactProvider):
         raise ValueError('联系人 Provider 必须实现统一接口')
     return provider
@@ -65,7 +121,7 @@ def enrich_contacts(db, company_id, source, limit=10):
     company = db.execute('SELECT * FROM companies WHERE id=?', (company_id,)).fetchone()
     if company is None:
         raise ValueError('企业不存在')
-    provider = create_contact_provider(source)
+    provider = create_contact_provider(source, db)
     items = provider.enrich(dict(company), limit)
     if not isinstance(items, list):
         raise ValueError('联系人 Provider 必须返回数组')

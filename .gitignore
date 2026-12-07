@@ -17,3 +17,4 @@ __pycache__/
 *.db.pre-call-usage-v13.bak
 outputs/
 .env
+.tradepilot-secrets/
