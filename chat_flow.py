@@ -378,8 +378,21 @@ def _step(db, conversation, payload, output='outputs'):
             notice = '原草案保留；请重新填写，确认后创建新版本。'
         elif value == '确认':
             tp.approve_icp(db, state['icp_id'], 'Studio 聊天确认选项（来源未验真）')
-            run['stage'] = 'candidate_choice'
-            notice = '客户画像已确认。可回复「配置外部服务」选择 Apollo/Hunter 或真实邮箱；也可直接继续找客户。'
+            resume = state.pop('resume_after_icp_approval', None)
+            current_id = state.get('current_company_id')
+            if (isinstance(resume, dict) and resume.get('icp_id') == state['icp_id']
+                    and resume.get('stage') == 'qualification_review'
+                    and current_id in state.get('company_ids', [])
+                    and tp.row(db, 'SELECT status FROM companies WHERE id=?', (current_id,))['status'] == 'pending_review'):
+                run['stage'] = 'qualification_review'
+                notice = '客户画像已确认。继续审核此前保留的企业资格，等待你明确选择。'
+            else:
+                if resume is not None:
+                    for key in ('company_ids', 'reviewed_ids', 'current_company_id',
+                                'evidence_id', 'output_dir'):
+                        state.pop(key, None)
+                run['stage'] = 'candidate_choice'
+                notice = '客户画像已确认。可回复「配置外部服务」选择 Apollo/Hunter 或真实邮箱；也可直接继续找客户。'
         else:
             raise ValueError('请回复「确认」或「修改」')
     elif stage == 'candidate_choice':

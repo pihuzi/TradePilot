@@ -221,6 +221,35 @@ class ChatFlow(unittest.TestCase):
         self.assertEqual(candidate['evidence'][0]['source_url'], 'https://example.org/products')
         self.assertEqual(self.db.execute("SELECT count(*) FROM approval_records WHERE object_type='qualification'").fetchone()[0], 0)
 
+    def test_reconfirmed_icp_resumes_existing_pending_qualification(self):
+        self.profile()
+        self.call(value={'name': 'Example GmbH', 'website': 'https://example.org',
+                         'source_url': 'https://example.org/about', 'country': 'Germany',
+                         'industry': 'Machinery'})
+        self.call(value='完成')
+        self.call(value={'claim': 'Conveyor manufacturing',
+                         'excerpt': 'We manufacture industrial belts for conveying',
+                         'source_url': 'https://example.org/products',
+                         'source_type': 'official_website', 'related_icp_criteria': [
+                             {'key': 'product', 'value': 'Industrial belt'},
+                             {'key': 'application', 'value': 'Conveying'},
+                             {'key': 'company_types', 'value': 'manufacturer'}]})
+        self.call(value='确认核验')
+        self.assertEqual(self.call(value='评估')['stage'], 'qualification_review')
+        run = chat_flow.get(self.db, self.conversation)
+        icp_id = run['state']['icp_id']
+        run['stage'] = 'icp_approval'
+        run['state']['resume_after_icp_approval'] = {'icp_id': icp_id,
+                                                     'stage': 'qualification_review'}
+        chat_flow.store(self.db, run)
+        self.db.execute("UPDATE icp_profiles SET status='draft' WHERE id=?", (icp_id,))
+        self.db.commit()
+        self.assertEqual(self.call('message', '继续')['stage'], 'icp_approval')
+        resumed = self.call('message', '确认')
+        self.assertEqual(resumed['stage'], 'qualification_review')
+        self.assertEqual(resumed['qualification_candidate']['name'], 'Example GmbH')
+        self.assertEqual(self.db.execute("SELECT count(*) FROM approval_records WHERE object_type='qualification'").fetchone()[0], 0)
+
     def test_chat_approval_audit_does_not_claim_authenticated_human(self):
         self.profile()
         reviewer = self.db.execute("SELECT reviewer FROM approval_records WHERE object_type='icp' ORDER BY id DESC LIMIT 1").fetchone()['reviewer']
