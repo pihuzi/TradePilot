@@ -11,6 +11,7 @@ import wizard
 from task_runtime import begin_task, current_task_id, finish_task
 from skill_runtime import begin_skill, finish_skill
 from config.settings import load_settings
+from domain.common import url as validate_url
 from services.integration_config import activate_secret, delete_secret, save_secret
 
 INTEGRATION_QUESTIONS = {
@@ -34,6 +35,48 @@ DETAIL_QUESTIONS = {
     'user': '邮箱登录用户名是什么？',
     'authorized_by': '谁授权访问该邮箱？请提供授权人姓名或身份标识。',
 }
+PROFILE_FIELDS = ('supplier', 'product', 'application', 'countries', 'industries', 'roles')
+PROFILE_LISTS = frozenset({'countries', 'industries', 'roles', 'company_types', 'product_capabilities'})
+PROFILE_ALLOWED = frozenset(PROFILE_FIELDS) | PROFILE_LISTS | {'supplier_website'}
+
+
+def _profile_update(db, run, changes):
+    if run['stage'] not in (*PROFILE_FIELDS, 'icp_approval'):
+        raise ValueError('只有客户画像阶段可以修改画像')
+    if not isinstance(changes, dict) or not changes or set(changes) - PROFILE_ALLOWED:
+        raise ValueError('画像更新必须只包含已支持的字段')
+    normalized = {}
+    for key, value in changes.items():
+        if key == 'supplier_website':
+            if not isinstance(value, str) or not value.strip():
+                raise ValueError('supplier_website 必须是官网地址')
+            website = value.strip()
+            normalized[key] = validate_url('https://' + website if website.startswith('www.') else website)
+        elif key in PROFILE_LISTS:
+            if not isinstance(value, list) or (key != 'product_capabilities' and not value) or any(
+                    not isinstance(item, str) or not item.strip() for item in value):
+                raise ValueError(f'{key} 必须是有效的字符串数组')
+            normalized[key] = [item.strip() for item in value]
+        else:
+            if not isinstance(value, str) or not value.strip():
+                raise ValueError(f'{key} 必须是非空文字')
+            normalized[key] = value.strip()
+    state = run['state']
+    proposed = {**state, **normalized}
+    missing = [key for key in PROFILE_FIELDS if key not in proposed]
+    if missing:
+        state.update(normalized)
+        run['stage'] = missing[0]
+        return '已记录你提供的画像信息；请补充下一项。'
+    profile = {key: proposed[key] for key in PROFILE_FIELDS}
+    profile.update({key: proposed[key] for key in ('company_types', 'product_capabilities',
+                                                  'supplier_website')
+                    if key in proposed})
+    result = tp.icp_create(db, profile)
+    state.update(normalized)
+    state['icp_id'] = result['icp_id']
+    run['stage'] = 'icp_approval'
+    return f'已生成新的客户画像草案：{json.dumps(result, ensure_ascii=False)}。请核对后明确回复「确认」或「修改」。'
 
 
 def _integration_details(service, value):
@@ -132,7 +175,7 @@ QUESTIONS = {
     'candidate_choice': '要启用 Apollo/Hunter 等可能收费的联系人服务吗？可回复「配置外部服务」逐项确认；默认跳过。现在找客户可回复「搜索」获取公开参考，或提供已核实的企业名称、官网与来源 URL；没有资料可回复「暂停」。',
     'candidate_import': '请在聊天中提供已核实的企业名称、官网 URL、发现来源 URL（可附国家、行业、来源摘录）。也可以逐家提供；回复「完成」进入研究。搜索网页标题不能直接当企业事实。',
     'evidence_choice': '需要继续补充该企业的业务证据吗？请提供原始页面 URL、原文摘录、它直接证明了什么；或回复「评估」。公开活动不等于采购意向。',
-    'evidence_review': '请打开所列原始页面核对摘录。回复「确认核验」记录人工核验，或「跳过」保持未核验；不要把推测当作事实。',
+    'evidence_review': '请助手打开原始页面核对摘录；核对一致后提交「确认核验」，无法核实时提交「跳过」。此项核验记录为 Agent 操作；不要把推测当作事实。',
     'qualification_review': '该客户达到资格待审门槛。回复「通过」或「拒绝」；通过仅表示值得开发，不证明其准备采购。',
     'next_company': '该企业已研究完毕。回复「继续」研究下一家，或「完成」生成报告。',
     'draft_choice': '要为已通过资格的客户准备开发邮件草稿吗？回复「草稿」或「跳过」。如需真实邮箱，可先回复「配置外部服务」选择 IMAP/SMTP；不会自动发信。',
@@ -181,11 +224,13 @@ def start(db, conversation):
 def answer(run, extras=None):
     stage = run['stage']
     state = run['state']
-    profile_keys = ('supplier', 'product', 'application', 'countries', 'industries', 'roles')
+    profile_keys = PROFILE_FIELDS
     confirmed = {key: state[key] for key in profile_keys if key in state}
+    for key in ('company_types', 'product_capabilities', 'supplier_website'):
+        if key in state:
+            confirmed[key] = state[key]
     missing = [key for key in profile_keys if key not in confirmed]
     pending = ('icp' if stage == 'icp_approval' else
-               'evidence' if stage == 'evidence_review' else
                'qualification' if stage == 'qualification_review' else None)
     summary = f"阶段:{stage}; 已填字段:{','.join(confirmed)}; 待填字段:{','.join(missing)}; 待审批:{pending or '无'}"
     result = {'run_id': run['id'], 'stage': stage, 'question': QUESTIONS.get(stage),
@@ -262,7 +307,12 @@ def _step(db, conversation, payload, output='outputs'):
     if run is None:
         raise ValueError('尚未开始；请先发送「开始开发客户」')
     if action == 'status':
-        return answer(run)
+        return answer(run, {'notice': '请明确选择当前审批选项；「继续」不会代替审批。'}
+                      if payload.get('clarify_approval') else None)
+    if action == 'profile-update':
+        notice = _profile_update(db, run, payload.get('value'))
+        store(db, run)
+        return answer(run, {'notice': notice})
     if action == 'integration-menu':
         pending = run['state'].get('integration_setup')
         if pending and pending.get('service'):
@@ -294,10 +344,14 @@ def _step(db, conversation, payload, output='outputs'):
         if not isinstance(value, str) or not value.strip():
             raise ValueError('请提供具体内容；如不确定可向助手描述现状，不必填写代码或 JSON')
         state[stage] = [x.strip() for x in re.split(r'[,，;；、]', value) if x.strip()] if stage in ('countries', 'industries', 'roles') else value.strip()
-        order = ('supplier', 'product', 'application', 'countries', 'industries', 'roles', 'icp_approval')
-        run['stage'] = order[order.index(stage)+1]
+        remaining = [key for key in PROFILE_FIELDS if key not in state]
+        run['stage'] = remaining[0] if remaining else 'icp_approval'
         if run['stage'] == 'icp_approval':
-            result = tp.icp_create(db, state.copy())
+            profile = {key: state[key] for key in PROFILE_FIELDS}
+            profile.update({key: state[key] for key in ('company_types', 'product_capabilities',
+                                                       'supplier_website')
+                            if key in state})
+            result = tp.icp_create(db, profile)
             state['icp_id'] = result['icp_id']
             notice = f'客户画像草案：{json.dumps(result, ensure_ascii=False)}'
     elif stage == 'icp_approval':
@@ -305,7 +359,7 @@ def _step(db, conversation, payload, output='outputs'):
             run['stage'] = 'supplier'
             notice = '原草案保留；请重新填写，确认后创建新版本。'
         elif value == '确认':
-            tp.approve_icp(db, state['icp_id'], 'Studio 用户确认（会话操作；非身份认证）')
+            tp.approve_icp(db, state['icp_id'], 'Studio 聊天确认选项（来源未验真）')
             run['stage'] = 'candidate_choice'
             notice = '客户画像已确认。可回复「配置外部服务」选择 Apollo/Hunter 或真实邮箱；也可直接继续找客户。'
         else:
@@ -359,8 +413,8 @@ def _step(db, conversation, payload, output='outputs'):
             raise ValueError('请提供证据的 claim/excerpt/source_url/source_type，或回复「评估」')
     elif stage == 'evidence_review':
         if value == '确认核验':
-            tp.verify_evidence(db, state['evidence_id'], 'Studio 用户核验（会话操作；非身份认证）')
-            notice = '已记录人工核验；公开信号不等于采购意向。'
+            tp.verify_evidence(db, state['evidence_id'], 'Studio Agent 网页核对（非用户审批）')
+            notice = '已记录助手网页核验；公开信号不等于采购意向。'
         elif value == '跳过':
             notice = '证据保持未核验，不计入资格评分。'
         else:
@@ -370,7 +424,7 @@ def _step(db, conversation, payload, output='outputs'):
         if value not in ('通过', '拒绝'):
             raise ValueError('请回复「通过」或「拒绝」')
         cid = state['current_company_id']
-        tp.qualify(db, cid, 'Studio 用户审批（会话操作；非身份认证）', 'qualified' if value == '通过' else 'rejected')
+        tp.qualify(db, cid, 'Studio 聊天资格选项（来源未验真）', 'qualified' if value == '通过' else 'rejected')
         state.setdefault('reviewed_ids', []).append(cid)
         run['stage'] = 'next_company'
         notice = f'企业 #{cid} 资格：{value}。'

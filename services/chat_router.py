@@ -3,7 +3,7 @@
 from skill_runtime import STAGE_SKILLS
 
 
-START = frozenset({'开始开发客户', '新建开发客户'})
+START = frozenset({'开始开发客户', '开始开发海外客户', '新建开发客户'})
 CONTINUE = frozenset({'继续开发客户'})
 STATUS = frozenset({'查看进度', '进度', '当前进度'})
 INTEGRATION = frozenset({'配置外部服务', '配置供应商', '配置邮箱'})
@@ -26,6 +26,8 @@ def route_chat_input(payload, stage=None):
         message = message.strip()
         if message in START:
             action, intent = 'start', 'start'
+        elif stage in APPROVAL_CHOICES and message in {'继续', '继续开发客户'}:
+            action, intent = 'status', 'clarify'
         elif message in CONTINUE:
             action, intent = 'status', 'continue'
         elif message in STATUS:
@@ -38,15 +40,18 @@ def route_chat_input(payload, stage=None):
             action, intent = 'reply', 'stage_reply'
         normalized = {'action': action, 'value': message}
         if intent == 'clarify':
-            normalized = {'action': 'classify-intent', 'message': message,
-                          'clarify_approval': True}
-    elif action in ('start', 'status', 'reply', 'classify-intent', 'integration-menu'):
+            normalized = ({'action': 'status', 'clarify_approval': True}
+                          if action == 'status' else
+                          {'action': 'classify-intent', 'message': message,
+                           'clarify_approval': True})
+    elif action in ('start', 'status', 'reply', 'classify-intent', 'integration-menu', 'profile-update'):
         intent = {'start': 'start', 'status': 'status', 'reply': 'stage_reply',
-                  'classify-intent': 'classify', 'integration-menu': 'integration_setup'}[action]
+                  'classify-intent': 'classify', 'integration-menu': 'integration_setup',
+                  'profile-update': 'profile_update'}[action]
     else:
         raise ValueError('action 必须是 start/status/reply/message/classify-intent')
-    skill = ('01-market-icp' if action in ('start', 'classify-intent') else
+    skill = ('01-market-icp' if action in ('start', 'classify-intent', 'profile-update') else
              STAGE_SKILLS.get(stage) if action == 'reply' else None)
     return normalized, {'intent': intent, 'skill_name': skill,
                         'stage': stage, 'decision': 'clarify' if intent == 'clarify'
-                        else 'execute' if action in ('start', 'reply') else 'read_state'}
+                        else 'execute' if action in ('start', 'reply', 'profile-update') else 'read_state'}

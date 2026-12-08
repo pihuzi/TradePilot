@@ -84,6 +84,46 @@ class ChatFlow(unittest.TestCase):
         resumed = self.call('status')
         self.assertEqual(resumed['summary'], result['summary'])
 
+    def test_one_profile_update_keeps_multi_field_user_message_in_correct_fields(self):
+        self.call('start')
+        result = self.call('profile-update', {
+            'supplier_website': 'www.example.org', 'product': 'PU belt',
+            'countries': ['Indonesia'], 'company_types': ['distributor']})
+        self.assertEqual(result['stage'], 'supplier')
+        self.assertEqual(result['confirmed_parameters']['company_types'], ['distributor'])
+        self.assertEqual(result['confirmed_parameters']['supplier_website'], 'https://www.example.org')
+        self.assertEqual(self.db.execute('SELECT COUNT(*) FROM icp_profiles').fetchone()[0], 0)
+        self.assertEqual(self.call(value='Factory')['stage'], 'application')
+        self.assertEqual(self.call(value='Conveying')['stage'], 'industries')
+        self.assertEqual(self.call(value='Packaging')['stage'], 'roles')
+        completed = self.call(value='Buyer')
+        self.assertEqual(completed['stage'], 'icp_approval')
+        self.assertEqual(completed['confirmed_parameters']['countries'], ['Indonesia'])
+
+    def test_profile_revision_creates_new_draft_without_approving_or_resetting_fields(self):
+        self.call('start')
+        for value in ('Factory', 'PU belt', 'Conveying', 'Indonesia', 'Packaging', 'Buyer'):
+            self.call(value=value)
+        first = chat_flow.get(self.db, self.conversation)['state']['icp_id']
+        result = self.call('profile-update', {
+            'company_types': ['distributor'],
+            'product_capabilities': ['官网显示 PU belt；https://example.org/product']})
+        second = chat_flow.get(self.db, self.conversation)['state']['icp_id']
+        self.assertNotEqual(first, second)
+        self.assertEqual(result['stage'], 'icp_approval')
+        self.assertEqual(result['confirmed_parameters']['company_types'], ['distributor'])
+        self.assertEqual(result['confirmed_parameters']['product'], 'PU belt')
+        self.assertEqual(result['pending_approval'], 'icp')
+        self.assertEqual(self.db.execute('SELECT status FROM icp_profiles WHERE id=?', (second,)).fetchone()[0], 'draft')
+        self.assertEqual(json.loads(self.db.execute('SELECT data FROM icp_profiles WHERE id=?', (second,)).fetchone()[0])['company_types'], ['distributor'])
+
+    def test_profile_update_rejects_unknown_or_invalid_fields_without_mutating_state(self):
+        self.call('start')
+        for value in ({'company_types': 'distributor'}, {'status': 'approved'}):
+            with self.assertRaises(ValueError):
+                self.call('profile-update', value)
+        self.assertEqual(chat_flow.get(self.db, self.conversation)['state'], {})
+
     def test_invalid_input_does_not_advance(self):
         self.call('start')
         with self.assertRaises(ValueError):
@@ -135,6 +175,44 @@ class ChatFlow(unittest.TestCase):
         self.assertEqual(self.db.execute('SELECT COUNT(*) FROM skill_runs').fetchone()[0], 2)
         self.assertNotIn('Factory', self.db.execute(
             'SELECT input_json FROM skill_runs ORDER BY created_at DESC LIMIT 1').fetchone()[0])
+
+    def test_overseas_start_phrase_enters_first_question(self):
+        result = self.call('message', '开始开发海外客户')
+        self.assertEqual(result['stage'], 'supplier')
+        self.assertIn('名称', result['question'])
+
+    def test_continue_does_not_approve_pending_icp(self):
+        self.call('start')
+        for value in ('Factory', 'PU belt', 'Conveying', 'Indonesia', 'Packaging', 'Buyer'):
+            self.call(value=value)
+        with patch('services.jev_structured.review_structured',
+                   side_effect=AssertionError('generic continue must not invoke intent model')):
+            result = self.call('message', '继续')
+        self.assertEqual(result['stage'], 'icp_approval')
+        self.assertEqual(result['pending_approval'], 'icp')
+        self.assertIn('明确', result['notice'])
+        self.assertIsNone(result['chat_route']['skill_name'])
+        self.assertEqual(self.db.execute("SELECT count(*) FROM approval_records WHERE object_type='icp'").fetchone()[0], 0)
+
+    def test_chat_approval_audit_does_not_claim_authenticated_human(self):
+        self.profile()
+        reviewer = self.db.execute("SELECT reviewer FROM approval_records WHERE object_type='icp' ORDER BY id DESC LIMIT 1").fetchone()['reviewer']
+        self.assertIn('来源未验真', reviewer)
+
+    def test_agent_evidence_review_is_attributed_to_agent(self):
+        self.profile()
+        self.call(value={'name': 'Example', 'website': 'https://example.org',
+                         'source_url': 'https://example.org/about', 'country': 'Germany',
+                         'industry': 'Machinery'})
+        self.call(value='完成')
+        self.call(value={'claim': 'Conveyor business', 'excerpt': 'We make conveyor belts',
+                         'source_url': 'https://example.org/products',
+                         'source_type': 'official_website'})
+        self.assertIsNone(self.call('status')['pending_approval'])
+        result = self.call(value='确认核验')
+        row = self.db.execute("SELECT reviewer FROM approval_records WHERE object_type='evidence' ORDER BY id DESC LIMIT 1").fetchone()
+        self.assertIn('Agent', row['reviewer'])
+        self.assertIn('助手', result['notice'])
 
     def test_unclear_message_keeps_approval_stage(self):
         from providers.jev_provider import JevError
