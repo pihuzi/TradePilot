@@ -29,7 +29,7 @@ description: Use when 用户说开始开发客户、开始开发海外客户或�
 - ICP `确认/修改`：先展示画像再由用户明确确认；不能替用户确认。
 - ICP 确认后可说明 Apollo/Hunter 可选；未收到用户启用确认时直接走公开发现。用户回复「不使用」也保持公开发现，不得自行调用付费 API。
 - 发现阶段 `搜索` 返回未核实命中；Agent 可通过公开页面核实企业身份/官网，保留原始 URL 与摘录，再把 `name,website,source_url,country,industry,source_excerpt` 整理为内部 dict 传入。用户不需要看 JSON；未经核实的搜索标题不能直接晋升。至少一家公司才能进入研究。
-- 研究阶段为每家公司提供原文证据及 URL；把 `claim,excerpt,source_url,source_type` 传入。助手可打开原始网页核对原文后执行 `确认核验`，无法核实时执行 `跳过`；核验记录须标明 Agent，不能冒称用户核验。`评估` 后仅满足门槛的客户进入资格审批；把企业名称、匹配原因、缺口和原始证据展示给用户，收到用户明确「通过」或「拒绝」后才提交资格决定。公开信号不证明采购意向。
+- 研究阶段为每家公司提供原文证据及 URL；把 `claim,excerpt,source_url,source_type` 传入。助手可打开原始网页核对原文后执行 `确认核验`，无法核实时执行 `跳过`；核验记录须标明 Agent，不能冒称用户核验。`评估` 后仅满足门槛的客户进入资格审批；进入或恢复 `qualification_review` 时展示返回的 `qualification_candidate`，包括企业名称、匹配原因、未核实维度和原始证据 URL，收到用户明确「通过」或「拒绝」后才提交资格决定。公开信号不证明采购意向。
 - 草稿是可选项，默认跳过；若用户要写，只创建未审批草稿。不发邮件。
 - 用户明确要求查询已研究企业的联系人时，若已确认 Apollo/Hunter，调用 `04-outreach-followup/contact-enrich`，`source` 只包含 `kind` 和本 Studio 会话的 `conversation`，绝不包含 Key。返回候选仍需核实来源、身份和邮箱；调用次数达到上限时停止并请用户重新授权。用户未选择外部服务时可使用 `local_contacts`。
 - 用户明确要求同步授权收件箱时，若已确认 IMAP，调用 `04-outreach-followup/mailbox-sync`，`source` 包含 `kind=imap`、本会话 `conversation`、已确认的 `mailbox`、`authorized_by`；本地导出继续用 `local_mailbox`。只有人工核对发送条件并审批草稿后，才允许用 `send`；需要聊天配置的 SMTP 时传入 `conversation`，原环境变量 SMTP 路径无需该字段。

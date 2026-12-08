@@ -221,7 +221,7 @@ def start(db, conversation):
     return get(db, conversation)
 
 
-def answer(run, extras=None):
+def answer(db, run, extras=None):
     stage = run['stage']
     state = run['state']
     profile_keys = PROFILE_FIELDS
@@ -248,6 +248,24 @@ def answer(run, extras=None):
     result['integrations'] = state.get('integrations', {})
     if stage == 'candidate_choice' and state.get('integration_declined'):
         result['question'] = '要开始找客户吗？回复「搜索」获取公开搜索参考，或提供已核实的企业名称、官网与发现来源 URL；没有资料可回复「暂停」。'
+    if stage == 'qualification_review':
+        from services.scoring import calculate_scores
+        company_id = state['current_company_id']
+        company = tp.row(db, 'SELECT id,name,website,score FROM companies WHERE id=?', (company_id,))
+        assessment = calculate_scores(db, company_id)
+        latest = tp.row(db, '''SELECT rationale FROM qualification_records
+            WHERE company_id=? ORDER BY id DESC LIMIT 1''', (company_id,))
+        evidence = [dict(item) for item in db.execute('''
+            SELECT claim,excerpt,source_url FROM evidence_records
+            WHERE company_id=? AND verification='verified' AND source_type!='discovery'
+            ORDER BY id''', (company_id,))]
+        result['qualification_candidate'] = {
+            **dict(company), 'rationale': latest['rationale'],
+            'unverified_dimensions': [key for key, detail in assessment['dimensions'].items()
+                                      if detail['status'] == 'unknown'],
+            'evidence': evidence}
+        result['question'] = (f'请审核企业 #{company["id"]} {company["name"]} 的客户资格；'
+                              '查看已核验证据和原始 URL 后，明确回复「通过」或「拒绝」。')
     if state.get('integration_setup'):
         setup_state = state['integration_setup']
         phase = setup_state['phase']
@@ -302,24 +320,24 @@ def _step(db, conversation, payload, output='outputs'):
     action = payload.get('action', 'status')
     if action == 'start':
         run = start(db, conversation)
-        return answer(run, {'notice': '从第一步开始；每次只需回答一个问题，可以随时暂停或查看进度。'})
+        return answer(db, run, {'notice': '从第一步开始；每次只需回答一个问题，可以随时暂停或查看进度。'})
     run = get(db, conversation)
     if run is None:
         raise ValueError('尚未开始；请先发送「开始开发客户」')
     if action == 'status':
-        return answer(run, {'notice': '请明确选择当前审批选项；「继续」不会代替审批。'}
+        return answer(db, run, {'notice': '请明确选择当前审批选项；「继续」不会代替审批。'}
                       if payload.get('clarify_approval') else None)
     if action == 'profile-update':
         notice = _profile_update(db, run, payload.get('value'))
         store(db, run)
-        return answer(run, {'notice': notice})
+        return answer(db, run, {'notice': notice})
     if action == 'integration-menu':
         pending = run['state'].get('integration_setup')
         if pending and pending.get('service'):
             delete_secret(conversation, pending['service'], pending=True)
         run['state']['integration_setup'] = {'phase': 'select'}
         store(db, run)
-        return answer(run, {'notice': '你可以逐项决定是否启用；选择「跳过」继续原流程。'})
+        return answer(db, run, {'notice': '你可以逐项决定是否启用；选择「跳过」继续原流程。'})
     if action == 'classify-intent':
         from services.jev_structured import review_structured
         message = payload.get('message')
@@ -328,7 +346,7 @@ def _step(db, conversation, payload, output='outputs'):
         extras = {'intent_advice': review_structured(db, 'chat-intent', {'message': message})}
         if payload.get('clarify_approval'):
             extras['notice'] = '请明确选择当前审核选项；模型意图建议不会替你审批。'
-        return answer(run, extras)
+        return answer(db, run, extras)
     if action != 'reply':
         raise ValueError('action 必须是 start/status/reply/message/classify-intent')
     stage, state = run['stage'], run['state']
@@ -336,7 +354,7 @@ def _step(db, conversation, payload, output='outputs'):
     if state.get('integration_setup'):
         notice = _integration_reply(run, conversation, value)
         store(db, run)
-        return answer(run, {'notice': notice})
+        return answer(db, run, {'notice': notice})
     if isinstance(value, dict) and stage not in ('candidate_choice', 'candidate_import', 'evidence_choice', 'draft_input'):
         raise ValueError('本步骤请使用文字或确认选项回答')
     notice = None
@@ -468,7 +486,7 @@ def _step(db, conversation, payload, output='outputs'):
     elif stage == 'done':
         notice = '此轮已完成。发送「开始开发客户」可以新建一轮。'
     store(db, run)
-    return answer(run, {'notice': notice, 'output_dir': state.get('output_dir')})
+    return answer(db, run, {'notice': notice, 'output_dir': state.get('output_dir')})
 
 
 def step(db, conversation, payload, output='outputs'):

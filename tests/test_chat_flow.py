@@ -194,6 +194,33 @@ class ChatFlow(unittest.TestCase):
         self.assertIsNone(result['chat_route']['skill_name'])
         self.assertEqual(self.db.execute("SELECT count(*) FROM approval_records WHERE object_type='icp'").fetchone()[0], 0)
 
+    def test_resuming_qualification_review_shows_candidate_evidence_without_approving(self):
+        self.profile()
+        self.call(value={'name': 'Example GmbH', 'website': 'https://example.org',
+                         'source_url': 'https://example.org/about', 'country': 'Germany',
+                         'industry': 'Machinery'})
+        self.call(value='完成')
+        self.call(value={'claim': 'Conveyor manufacturing',
+                         'excerpt': 'We manufacture industrial belts for conveying',
+                         'source_url': 'https://example.org/products',
+                         'source_type': 'official_website', 'related_icp_criteria': [
+                             {'key': 'product', 'value': 'Industrial belt'},
+                             {'key': 'application', 'value': 'Conveying'},
+                             {'key': 'company_types', 'value': 'manufacturer'}]})
+        self.call(value='确认核验')
+        self.assertEqual(self.call(value='评估')['stage'], 'qualification_review')
+        resumed = self.call('message', '继续')
+        self.assertEqual(resumed['stage'], 'qualification_review')
+        self.assertIn('Example GmbH', resumed['question'])
+        candidate = resumed['qualification_candidate']
+        self.assertEqual(candidate['name'], 'Example GmbH')
+        self.assertEqual(candidate['website'], 'https://example.org')
+        self.assertGreater(candidate['score'], 0)
+        self.assertIn('ICP 匹配度', candidate['rationale'])
+        self.assertIsInstance(candidate['unverified_dimensions'], list)
+        self.assertEqual(candidate['evidence'][0]['source_url'], 'https://example.org/products')
+        self.assertEqual(self.db.execute("SELECT count(*) FROM approval_records WHERE object_type='qualification'").fetchone()[0], 0)
+
     def test_chat_approval_audit_does_not_claim_authenticated_human(self):
         self.profile()
         reviewer = self.db.execute("SELECT reviewer FROM approval_records WHERE object_type='icp' ORDER BY id DESC LIMIT 1").fetchone()['reviewer']
